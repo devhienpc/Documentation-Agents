@@ -1,0 +1,7 @@
+[
+  {
+    "id": "q1",
+    "question": "TODO: Thêm câu hỏi kiểm thử mẫu",
+    "expected_citations": ["server/routes/auth.js:9-11"]
+  }
+]

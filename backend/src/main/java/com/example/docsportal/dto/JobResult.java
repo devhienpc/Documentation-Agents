@@ -1,0 +1,19 @@
+package com.example.docsportal.dto;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
+
+import java.util.List;
+
+/**
+ * DTO đại diện cho kết quả trả về từ API GET /api/v1/docs/jobs/{id} của Nhóm 2.1.
+ */
+@JsonIgnoreProperties(ignoreUnknown = true)
+public record JobResult(
+        @JsonProperty("job_id") String jobId,
+        @JsonProperty("status") String status,
+        @JsonProperty("commit_sha") String commitSha,
+        @JsonProperty("code_map") List<CodeMapNode> codeMap,
+        @JsonProperty("documents") List<DocumentDto> documents
+) {
+}

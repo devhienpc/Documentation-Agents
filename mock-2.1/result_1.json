@@ -1,0 +1,65 @@
+{
+  "job_id": "job-mock-001",
+  "status": "done",
+  "commit_sha": "a1b2c3d4e5f678901234567890abcdef12345678",
+  "code_map": [
+    {
+      "node_id": "node-auth-login",
+      "name": "loginHandler",
+      "file_path": "server/routes/auth.js",
+      "start_line": 9,
+      "end_line": 28,
+      "calls": ["node-auth-verify", "node-jwt-sign"]
+    },
+    {
+      "node_id": "node-auth-verify",
+      "name": "verifyPassword",
+      "file_path": "server/services/authService.js",
+      "start_line": 15,
+      "end_line": 32,
+      "calls": []
+    },
+    {
+      "node_id": "node-jwt-sign",
+      "name": "signAccessToken",
+      "file_path": "server/utils/jwt.js",
+      "start_line": 5,
+      "end_line": 18,
+      "calls": []
+    },
+    {
+      "node_id": "node-user-profile",
+      "name": "getUserProfile",
+      "file_path": "server/routes/user.js",
+      "start_line": 12,
+      "end_line": 25,
+      "calls": ["node-jwt-sign"]
+    }
+  ],
+  "documents": [
+    {
+      "doc_id": "doc-auth-01",
+      "title": "Xác thực người dùng (Authentication)",
+      "path": "auth/login.md",
+      "markdown": "# Xác thực người dùng\n\nLuồng đăng nhập xử lý tại `loginHandler` [server/routes/auth.js:9-28], kiểm tra mật khẩu qua `verifyPassword` và cấp JWT.",
+      "mermaid_diagram": "sequenceDiagram\n  Client->>AuthRoute: POST /login\n  AuthRoute->>AuthService: verifyPassword()\n  AuthService-->>AuthRoute: ok\n  AuthRoute->>JWT: signAccessToken()",
+      "source_node_ids": ["node-auth-login", "node-auth-verify", "node-jwt-sign"],
+      "specs": [
+        { "key": "endpoint", "value": "POST /api/auth/login" },
+        { "key": "auth_type", "value": "JWT Bearer" }
+      ]
+    },
+    {
+      "doc_id": "doc-user-02",
+      "title": "Hồ sơ người dùng (User Profile)",
+      "path": "user/profile.md",
+      "markdown": "# Hồ sơ người dùng\n\nAPI lấy thông tin cá nhân được định nghĩa trong `getUserProfile` [server/routes/user.js:12-25].",
+      "mermaid_diagram": "flowchart LR\n  Client --> UserRoute[getUserProfile] --> JWT[verifyToken]",
+      "source_node_ids": ["node-user-profile", "node-jwt-sign"],
+      "specs": [
+        { "key": "endpoint", "value": "GET /api/users/me" },
+        { "key": "rate_limit", "value": "60 req/min" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: docs-portal
+
+  datasource:
+    url: ${DB_URL:jdbc:mysql://localhost:3306/docs_portal?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
+    username: ${DB_USERNAME:docs_user}
+    password: ${DB_PASSWORD:docs_password_example}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+
+  jpa:
+    hibernate:
+      # TODO: Đổi sang validate khi đã tạo đầy đủ các @Entity trong package domain
+      ddl-auto: none
+    show-sql: false
+    open-in-view: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+
+# Cấu hình dịch vụ Nhóm 2.1 (gửi header X-API-Key)
+group21:
+  base-url: ${GROUP21_BASE_URL:http://localhost:3000}
+  api-key: ${GROUP21_API_KEY:mock-api-key-example}
+
+# Cấu hình LLM
+llm:
+  api-key: ${LLM_API_KEY:}
+  model: ${LLM_MODEL:gpt-4o-mini}
+
+# Cấu hình Qdrant Vector DB
+qdrant:
+  host: ${QDRANT_HOST:localhost}
+  port: ${QDRANT_PORT:6333}
+
+# Thư mục cache mã nguồn tải về theo commit_sha
+code:
+  cache-dir: ${CODE_CACHE_DIR:./cache/repos}
+
+# Cấu hình CORS cho frontend Vite
+app:
+  cors:
+    allowed-origins: http://localhost:5173

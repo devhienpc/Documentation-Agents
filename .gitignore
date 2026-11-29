@@ -1,0 +1,17 @@
+# Environment & Secrets
+.env
+*.key
+
+# Build & Dependencies
+target/
+node_modules/
+dist/
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+
+# Cache & Logs
+/cache/
+*.log
