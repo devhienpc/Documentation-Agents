@@ -11,16 +11,6 @@ const SAMPLE_REPOS = [
     url: 'https://github.com/LeMinhSang2k5/TodoAppCloud',
     branch: 'main',
   },
-  {
-    label: 'E-Commerce API',
-    url: 'https://github.com/LeMinhSang2k5/E-Commerce-API',
-    branch: 'main',
-  },
-  {
-    label: 'React Starter',
-    url: 'https://github.com/LeMinhSang2k5/React-Starter',
-    branch: 'main',
-  },
 ] as const;
 
 const GITHUB_URL_PATTERN = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+?(\.git)?\/?$/;
