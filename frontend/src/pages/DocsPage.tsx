@@ -1,12 +1,543 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
+import { apiFetch } from '../api/client';
+import CodeViewer from '../components/CodeViewer';
+import DocTree, { type DocTreeItem } from '../components/DocTree';
+import MarkdownView from '../components/MarkdownView';
+import { MOCK_JOB_RESULT, MOCK_SOURCE_FILES } from '../data/mockDocsData';
+import {
+  normalizeSpecs,
+  type CodeMapNode,
+  type JobResultData,
+  type OpenCodeFn,
+} from '../types/docs';
+
+export interface DocsPageProps {
+  /**
+   * Hàm dùng chung của Nhi để mở trình xem mã nguồn.
+   * Chữ ký: openCode(file_path, start_line, end_line)
+   */
+  openCode?: OpenCodeFn;
+  /** Dữ liệu tài liệu truyền trực tiếp (tùy chọn, dùng cho tích hợp hoặc kiểm thử) */
+  initialData?: JobResultData;
+}
+
 /**
- * Trang xem tài liệu kỹ thuật: kết hợp DocTree, MarkdownView, MermaidView và CodeViewer.
- * TODO: Tải danh sách tài liệu từ backend và kết nối các component hiển thị.
+ * Kiểm tra giá trị specs có phải đường dẫn API/endpoint để hiển thị font monospace.
  */
-export default function DocsPage() {
+function isApiPathValue(value: string): boolean {
+  return /^(GET|POST|PUT|PATCH|DELETE)\s+\/|^\/[a-zA-Z0-9/_-]+/.test(value.trim());
+}
+
+/**
+ * Bỏ dòng "# Tiêu đề" ở đầu Markdown để không lặp với tiêu đề tài liệu đã hiển thị trên đầu trang.
+ */
+function stripLeadingH1(markdown: string): string {
+  return markdown.replace(/^\s*#\s+[^\n]*\n+/, '');
+}
+
+interface ActiveCodeTarget {
+  filePath: string;
+  startLine: number;
+  endLine: number;
+}
+
+/**
+ * Dữ liệu giả (mock data) cứng để dựng mẫu hộp cảnh báo Doc-Drift trên trang đọc tài liệu.
+ */
+const MOCK_DRIFT_WARNING = {
+  newCommitSha: '7f3a91c4',
+  analyzedCommitSha: 'e5588cb3',
+  branch: 'main',
+  updatedAt: '2 giờ trước',
+  changedFunction: 'POST /login',
+  filePath: 'server/routes/auth.js',
+  startLine: 55,
+  endLine: 81,
+} as const;
+
+/**
+ * Trang xem tài liệu kỹ thuật:
+ */
+export default function DocsPage({ openCode, initialData: initialDataProp }: DocsPageProps) {
+  // Kết quả phân tích được HomePage truyền qua router state khi bấm "Mở tài liệu"
+  const location = useLocation();
+  const navResult = (location.state as { jobResult?: JobResultData } | null)?.jobResult;
+  const initialData = initialDataProp ?? navResult;
+  const [jobData, setJobData] = useState<JobResultData>(initialData ?? MOCK_JOB_RESULT);
+  const [selectedDocId, setSelectedDocId] = useState<string>(
+    (initialData ?? MOCK_JOB_RESULT).documents[0]?.doc_id ?? ''
+  );
+  const [activeCodeTarget, setActiveCodeTarget] = useState<ActiveCodeTarget | null>(null);
+  const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
+  const [sidebarQuery, setSidebarQuery] = useState<string>('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setIsSidebarOpen(true);
+        requestAnimationFrame(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        });
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (initialData) {
+      setJobData(initialData);
+      setSelectedDocId((prev) =>
+        initialData.documents.some((doc) => doc.doc_id === prev)
+          ? prev
+          : initialData.documents[0]?.doc_id ?? ''
+      );
+      return;
+    }
+
+    let cancelled = false;
+    apiFetch<JobResultData>('/api/docs')
+      .then((data) => {
+        if (!cancelled && data && Array.isArray(data.documents) && data.documents.length > 0) {
+          setJobData(data);
+          setSelectedDocId(data.documents[0].doc_id);
+        }
+      })
+      .catch(() => {
+        // Giữ dữ liệu mẫu khi backend chưa chạy để giao diện luôn xem và kiểm thử được
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [initialData]);
+
+  const treeItems: DocTreeItem[] = useMemo(
+    () =>
+      jobData.documents.map((doc) => ({
+        docId: doc.doc_id,
+        title: doc.title,
+        path: doc.path,
+      })),
+    [jobData.documents]
+  );
+
+  const codeMapById = useMemo(() => {
+    const map = new Map<string, CodeMapNode>();
+    for (const node of jobData.code_map) {
+      map.set(node.node_id, node);
+    }
+    return map;
+  }, [jobData.code_map]);
+
+  const activeDoc = useMemo(
+    () =>
+      jobData.documents.find((doc) => doc.doc_id === selectedDocId) ??
+      jobData.documents[0] ??
+      null,
+    [jobData.documents, selectedDocId]
+  );
+
+  const activeSourceNodes = useMemo(() => {
+    if (!activeDoc) {
+      return [];
+    }
+    return activeDoc.source_node_ids.map((nodeId) => ({
+      nodeId,
+      node: codeMapById.get(nodeId) ?? null,
+    }));
+  }, [activeDoc, codeMapById]);
+
+  const normalizedQuery = sidebarQuery.trim().toLowerCase();
+
+  const filteredTreeItems = useMemo(() => {
+    if (!normalizedQuery) {
+      return treeItems;
+    }
+    return treeItems.filter(
+      (item) =>
+        item.path.toLowerCase().includes(normalizedQuery) ||
+        item.title.toLowerCase().includes(normalizedQuery) ||
+        item.docId.toLowerCase().includes(normalizedQuery)
+    );
+  }, [treeItems, normalizedQuery]);
+
+  const filteredSourceNodes = useMemo(() => {
+    if (!normalizedQuery) {
+      return activeSourceNodes;
+    }
+    return activeSourceNodes.filter(({ nodeId, node }) => {
+      if (nodeId.toLowerCase().includes(normalizedQuery)) {
+        return true;
+      }
+      if (!node) {
+        return false;
+      }
+      const range = `${node.start_line}-${node.end_line}`;
+      return (
+        node.name.toLowerCase().includes(normalizedQuery) ||
+        node.file_path.toLowerCase().includes(normalizedQuery) ||
+        range.includes(normalizedQuery)
+      );
+    });
+  }, [activeSourceNodes, normalizedQuery]);
+
+  /**
+   * Hàm trung tâm gọi trực tiếp callback openCode(file_path, start_line, end_line) của Nhi,
+   * đồng thời cập nhật khung xem trước CodeViewer khi chạy độc lập.
+   */
+  const handleOpenCode: OpenCodeFn = useCallback(
+    (file_path: string, start_line: number, end_line: number) => {
+      setActiveCodeTarget({
+        filePath: file_path,
+        startLine: start_line,
+        endLine: end_line,
+      });
+      openCode?.(file_path, start_line, end_line);
+    },
+    [openCode]
+  );
+
+  const activeSourceCode = useMemo(() => {
+    if (!activeCodeTarget) {
+      return '';
+    }
+    return (
+      MOCK_SOURCE_FILES[activeCodeTarget.filePath] ??
+      `// Đã gọi openCode("${activeCodeTarget.filePath}", ${activeCodeTarget.startLine}, ${activeCodeTarget.endLine})\n// Chưa có nội dung file trong dữ liệu cục bộ; khi nối backend sẽ tải mã nguồn theo commit_sha.`
+    );
+  }, [activeCodeTarget]);
+
+  const orderedSpecs = useMemo(
+    () => (activeDoc ? normalizeSpecs(activeDoc.specs) : []),
+    [activeDoc]
+  );
+
+  const hasRightRail = orderedSpecs.length > 0 || Boolean(activeCodeTarget);
+
+  const shortCommit = jobData.commit_sha ? jobData.commit_sha.slice(0, 8) : '';
+
+  const renderSpecsCard = (isInline: boolean) =>
+    orderedSpecs.length > 0 ? (
+      <section
+        className={`specs-card${isInline ? ' specs-card--inline' : ''}`}
+        aria-label="Đặc tả tóm tắt (Specs)"
+      >
+        <div className="specs-card-header">
+          <h2 className="specs-card-title">ĐẶC TẢ TÓM TẮT (SPECS)</h2>
+          <span className="specs-card-count">{orderedSpecs.length} mục</span>
+        </div>
+        <dl className="specs-card-list">
+          {orderedSpecs.map((spec, index) => (
+            <div key={`${index}-${spec.key}`} className="specs-card-row">
+              <dt className="specs-card-key">{spec.key}</dt>
+              <dd
+                className={`specs-card-value${isApiPathValue(spec.value) ? ' is-mono' : ''
+                  }`}
+              >
+                {spec.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    ) : null;
+
   return (
-    <div>
-      <h1>Tài liệu kỹ thuật</h1>
-      {/* TODO: Bố cục 2 cột với DocTree bên trái và MarkdownView + MermaidView bên phải */}
+    <div className="docs-portal-page">
+      <header className="docs-crumbs">
+        <div className="docs-crumbs-left">
+          <button
+            type="button"
+            className={`docs-sidebar-toggle${isSidebarOpen ? ' is-open' : ''}`}
+            onClick={() => setIsSidebarOpen((prev) => !prev)}
+            aria-expanded={isSidebarOpen}
+            aria-controls="docs-sidebar-nav"
+            title={isSidebarOpen ? 'Đóng thanh bên' : 'Mở thanh bên'}
+            aria-label={isSidebarOpen ? 'Đóng thanh bên' : 'Mở thanh bên'}
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <rect x="3" y="4" width="18" height="16" rx="4" />
+              <line x1="8" y1="8" x2="8" y2="16" />
+              <polyline
+                className="sidebar-toggle-arrow"
+                points={isSidebarOpen ? '15 9 12 12 15 15' : '12 9 15 12 12 15'}
+              />
+            </svg>
+          </button>
+          <span className="docs-crumbs-repo">
+            {(jobData.repo_url ?? 'docs-portal').replace(/^https?:\/\/github\.com\//, '')}
+          </span>
+          {jobData.branch && <span className="docs-crumbs-sep">/ {jobData.branch}</span>}
+        </div>
+
+        <div className="docs-crumbs-right">
+          <span className="docs-crumbs-meta">
+            status: <span className="docs-crumbs-ok">{jobData.status}</span>
+          </span>
+          {shortCommit && (
+            <span className="docs-crumbs-meta">commit: {shortCommit}</span>
+          )}
+        </div>
+      </header>
+
+      <div
+        className={`docs-workspace${isSidebarOpen ? '' : ' is-sidebar-collapsed'}`}
+      >
+        <aside
+          id="docs-sidebar-nav"
+          className="docs-sidebar"
+          aria-hidden={!isSidebarOpen}
+        >
+          <div className="sidebar-search">
+            <svg
+              className="sidebar-search-icon"
+              width="14"
+              height="14"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="11" cy="11" r="8" />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" />
+            </svg>
+            <input
+              ref={searchInputRef}
+              type="text"
+              className="sidebar-search-input"
+              placeholder="Tìm kiếm tài liệu..."
+              aria-label="Tìm kiếm tài liệu và hàm trong file"
+              value={sidebarQuery}
+              onChange={(event) => setSidebarQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Escape' && sidebarQuery) {
+                  event.preventDefault();
+                  setSidebarQuery('');
+                }
+              }}
+            />
+            {sidebarQuery && (
+              <button
+                type="button"
+                className="sidebar-search-clear"
+                onClick={() => {
+                  setSidebarQuery('');
+                  searchInputRef.current?.focus();
+                }}
+                aria-label="Xóa từ khóa tìm kiếm"
+                title="Xóa tìm kiếm"
+              >
+                ×
+              </button>
+            )}
+          </div>
+
+          <section className="sidebar-section">
+            <h2 className="sidebar-section-title">Tài liệu</h2>
+            <DocTree
+              items={filteredTreeItems}
+              selectedDocId={activeDoc?.doc_id}
+              onSelect={(docId) => setSelectedDocId(docId)}
+            />
+          </section>
+
+          <section className="sidebar-section sidebar-section--nodes">
+            <h2 className="sidebar-section-title">Hàm trong file</h2>
+            {filteredSourceNodes.length === 0 ? (
+              <p className="source-nodes-empty">
+                {normalizedQuery
+                  ? 'Không tìm thấy hàm phù hợp.'
+                  : 'Tài liệu này chưa liên kết hàm mã nguồn nào.'}
+              </p>
+            ) : (
+              <ul className="source-nodes-list">
+                {filteredSourceNodes.map(({ nodeId, node }) => {
+                  if (!node) {
+                    return (
+                      <li key={nodeId} className="source-node-item is-unresolved">
+                        <span className="source-node-name">{nodeId}</span>
+                        <span className="source-node-meta">Chưa có trong code_map</span>
+                      </li>
+                    );
+                  }
+
+                  const isActiveNode =
+                    activeCodeTarget?.filePath === node.file_path &&
+                    activeCodeTarget?.startLine === node.start_line &&
+                    activeCodeTarget?.endLine === node.end_line;
+
+                  return (
+                    <li key={node.node_id}>
+                      <button
+                        type="button"
+                        className={`source-node-button${isActiveNode ? ' is-active' : ''}`}
+                        onClick={() =>
+                          handleOpenCode(
+                            node.file_path,
+                            node.start_line,
+                            node.end_line
+                          )
+                        }
+                      >
+                        <div className="source-node-top">
+                          <span className="source-node-name">{node.name}</span>
+                          <span className="source-node-lines">
+                            {node.start_line}-{node.end_line}
+                          </span>
+                        </div>
+                        <div className="source-node-path">{node.file_path}</div>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+        </aside>
+
+        <div
+          className={`docs-main-stage${hasRightRail ? ' has-right-rail' : ''}${activeCodeTarget ? ' is-viewing-code' : ''
+            }`}
+        >
+          <section className="docs-content-area">
+            {activeDoc ? (
+              <>
+                <aside
+                  className="drift-alert"
+                  role="alert"
+                  aria-labelledby="drift-alert-heading"
+                >
+                  <div className="drift-alert-main">
+                    <div className="drift-alert-head">
+                      <h2 id="drift-alert-heading" className="drift-alert-title">
+                        Tài liệu có thể đã cũ
+                      </h2>
+                      <span className="drift-alert-tag">lệch mã nguồn</span>
+                    </div>
+
+                    <p className="drift-alert-body">
+                      Commit <code>{MOCK_DRIFT_WARNING.newCommitSha}</code> (
+                      <code>{MOCK_DRIFT_WARNING.branch}</code>, {MOCK_DRIFT_WARNING.updatedAt}) đã
+                      sửa <code>{MOCK_DRIFT_WARNING.changedFunction}</code> tại{' '}
+                      <code>
+                        {MOCK_DRIFT_WARNING.filePath}:{MOCK_DRIFT_WARNING.startLine}-
+                        {MOCK_DRIFT_WARNING.endLine}
+                      </code>{' '}
+                      so với bản phân tích <code>{MOCK_DRIFT_WARNING.analyzedCommitSha}</code>.
+                    </p>
+                  </div>
+
+                  <div className="drift-alert-actions">
+                    <button
+                      type="button"
+                      className="drift-alert-btn drift-alert-btn--primary"
+                      onClick={() =>
+                        handleOpenCode(
+                          MOCK_DRIFT_WARNING.filePath,
+                          MOCK_DRIFT_WARNING.startLine,
+                          MOCK_DRIFT_WARNING.endLine
+                        )
+                      }
+                    >
+                      Xem chi tiết →
+                    </button>
+                    <Link to="/drift" className="drift-alert-btn drift-alert-btn--secondary">
+                      Kiểm tra Drift
+                    </Link>
+                  </div>
+                </aside>
+
+                <div className="docs-document-card">
+                  <header className="docs-article-header">
+                    <div className="docs-article-meta">
+                      <nav className="docs-article-breadcrumb" aria-label="Đường dẫn tài liệu">
+                        {activeDoc.path
+                          .replace(/\\/g, '/')
+                          .split('/')
+                          .filter(Boolean)
+                          .map((segment, idx, arr) => {
+                            const isLast = idx === arr.length - 1;
+                            return (
+                              <span key={`${idx}-${segment}`} className="docs-breadcrumb-item">
+                                {idx > 0 && (
+                                  <span className="docs-breadcrumb-sep" aria-hidden="true">
+                                    /
+                                  </span>
+                                )}
+                                <span
+                                  className={
+                                    isLast
+                                      ? 'docs-breadcrumb-file'
+                                      : 'docs-breadcrumb-folder'
+                                  }
+                                >
+                                  {segment}
+                                </span>
+                              </span>
+                            );
+                          })}
+                      </nav>
+                      <span className="docs-article-docid">{activeDoc.doc_id}</span>
+                    </div>
+                    <h1 className="docs-article-title">{activeDoc.title}</h1>
+                  </header>
+
+                  <MarkdownView
+                    content={stripLeadingH1(activeDoc.markdown)}
+                    specs={activeDoc.specs}
+                    mermaidDiagram={activeDoc.mermaid_diagram}
+                    codeMap={jobData.code_map}
+                    openCode={handleOpenCode}
+                    hideSpecs
+                  />
+                </div>
+
+                {activeCodeTarget && renderSpecsCard(true)}
+              </>
+            ) : (
+              <div className="docs-empty-state">
+                <p>Chọn một tài liệu từ cây thư mục bên trái để xem nội dung.</p>
+              </div>
+            )}
+          </section>
+
+          {hasRightRail && (
+            <aside className="docs-right-rail" aria-label="Đặc tả và mã nguồn">
+              {activeCodeTarget ? (
+                <div className="docs-code-panel" aria-label="Khung xem mã nguồn">
+                  <CodeViewer
+                    filePath={activeCodeTarget.filePath}
+                    code={activeSourceCode}
+                    startLine={activeCodeTarget.startLine}
+                    endLine={activeCodeTarget.endLine}
+                    onClose={() => setActiveCodeTarget(null)}
+                  />
+                </div>
+              ) : (
+                renderSpecsCard(false)
+              )}
+            </aside>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

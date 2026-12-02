@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router-dom';
+import { NavLink, Route, Routes } from 'react-router-dom';
 import HomePage from './pages/HomePage';
 import DocsPage from './pages/DocsPage';
 import ChatPage from './pages/ChatPage';
@@ -8,16 +8,33 @@ import DriftPage from './pages/DriftPage';
  * Component gốc cấu hình thanh điều hướng và React Router cho 4 trang chính.
  */
 export default function App() {
+  const navClassName = ({ isActive }: { isActive: boolean }) =>
+    `app-nav-link${isActive ? ' is-active' : ''}`;
+
   return (
-    <div>
-      <nav style={{ display: 'flex', gap: '16px', padding: '12px', borderBottom: '1px solid #ddd' }}>
-        <Link to="/">Trang chủ</Link>
-        <Link to="/docs">Tài liệu</Link>
-        <Link to="/chat">Hỏi đáp</Link>
-        <Link to="/drift">Kiểm tra Drift</Link>
+    <div className="app-shell">
+      <nav className="app-nav">
+        <NavLink to="/" className="app-brand">
+          Docs Portal
+        </NavLink>
+
+        <div className="app-nav-links">
+          <NavLink to="/" end className={navClassName}>
+            Trang chủ
+          </NavLink>
+          <NavLink to="/docs" className={navClassName}>
+            Tài liệu
+          </NavLink>
+          <NavLink to="/chat" className={navClassName}>
+            Hỏi đáp
+          </NavLink>
+          <NavLink to="/drift" className={navClassName}>
+            Kiểm tra Drift
+          </NavLink>
+        </div>
       </nav>
 
-      <main style={{ padding: '16px' }}>
+      <main className="app-main">
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/docs" element={<DocsPage />} />
