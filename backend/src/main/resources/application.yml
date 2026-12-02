@@ -45,3 +45,25 @@ code:
 app:
   cors:
     allowed-origins: http://localhost:5173
+
+# Cấu hình module lập chỉ mục và tìm kiếm
+search:
+  source: ${SEARCH_SOURCE:json}
+  sample-json: ${SEARCH_SAMPLE_JSON:mock-2.1/result_1.json}
+  chunk:
+    max-chars: ${SEARCH_CHUNK_MAX_CHARS:3000}
+  qdrant:
+    collection: ${SEARCH_QDRANT_COLLECTION:docs_chunks}
+  eval:
+    questions-path: ${SEARCH_EVAL_QUESTIONS:eval/questions.json}
+    results-dir: ${SEARCH_EVAL_RESULTS_DIR:eval/results}
+
+# Cấu hình Embedding (fake | ollama | openai)
+embedding:
+  provider: ${EMBEDDING_PROVIDER:fake}
+  base-url: ${EMBEDDING_BASE_URL:http://localhost:11434}
+  model: ${EMBEDDING_MODEL:bge-m3}
+  api-key: ${EMBEDDING_API_KEY:}
+  dimension: ${EMBEDDING_DIMENSION:128}
+  batch-size: ${EMBEDDING_BATCH_SIZE:16}
+  timeout-ms: ${EMBEDDING_TIMEOUT_MS:15000}
