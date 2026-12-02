@@ -1,0 +1,47 @@
+{
+  "note" : "Số liệu tạm, dữ liệu mẫu hiện chỉ có 2 tài liệu",
+  "documentCount" : 2,
+  "embeddingInfo" : "fake (bge-m3)",
+  "totalScoredQuestions" : 10,
+  "totalHits" : 10,
+  "overallHitRate" : 1.0,
+  "byType" : {
+    "single_file" : {
+      "total" : 5,
+      "hits" : 5,
+      "hitRate" : 1.0
+    },
+    "multi_file" : {
+      "total" : 5,
+      "hits" : 5,
+      "hitRate" : 1.0
+    }
+  },
+  "missedQuestions" : [ ],
+  "trapQuestions" : [ {
+    "id" : "q11",
+    "question" : "Cổng thanh toán VNPay và Stripe được cấu hình ở file nào?",
+    "maxScore" : 0.2108185,
+    "topDocId" : "doc-user-02"
+  }, {
+    "id" : "q12",
+    "question" : "Hệ thống xử lý WebSocket realtime notification như thế nào?",
+    "maxScore" : 0.12309149,
+    "topDocId" : "doc-user-02"
+  }, {
+    "id" : "q13",
+    "question" : "Schema GraphQL cho bảng hóa đơn nằm ở đâu?",
+    "maxScore" : 0.0,
+    "topDocId" : "doc-auth-01"
+  }, {
+    "id" : "q14",
+    "question" : "Luồng gửi email OTP xác nhận quên mật khẩu dùng SMTP server nào?",
+    "maxScore" : 0.32732683,
+    "topDocId" : "doc-user-02"
+  }, {
+    "id" : "q15",
+    "question" : "Cấu hình đăng nhập OAuth2 bằng Google và GitHub ở đâu?",
+    "maxScore" : 0.10910894,
+    "topDocId" : "doc-user-02"
+  } ]
+}
