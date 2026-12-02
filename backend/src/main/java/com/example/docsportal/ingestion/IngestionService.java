@@ -1,22 +1,160 @@
 package com.example.docsportal.ingestion;
 
+import com.example.docsportal.domain.IngestionRepository;
+import com.example.docsportal.dto.CodeMapNode;
+import com.example.docsportal.dto.DocumentDto;
 import com.example.docsportal.dto.JobResult;
+import com.example.docsportal.dto.SpecItem;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-/**
- * Service nạp dữ liệu JSON từ Nhóm 2.1 (documents, doc_specs, code_map_nodes, node_calls) vào MySQL.
- */
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+// Nạp dữ liệu JobResultDto từ Nhóm 2.1 vào MySQL thông qua IngestionRepository.
 @Service
 public class IngestionService {
 
-    /**
-     * Lưu toàn bộ kết quả phân tích của một job vào database.
-     *
-     * @param projectId ID dự án trong bảng projects
-     * @param result    dữ liệu JobResult nhận từ Nhóm 2.1
-     */
-    public void ingest(Long projectId, JobResult result) {
-        // TODO: Parse JobResult và lưu vào các bảng documents, doc_specs, code_map_nodes, node_calls
-        throw new UnsupportedOperationException("TODO");
+    public static final String STATUS_ANALYZED = "analyzed";
+    public static final String STATUS_UNPARSED = "unparsed";
+
+    private final IngestionRepository ingestionRepository;
+    private final ObjectMapper objectMapper;
+    private final ProjectService projectService;
+
+    public IngestionService(
+            IngestionRepository ingestionRepository,
+            ObjectMapper objectMapper,
+            ProjectService projectService
+    ) {
+        this.ingestionRepository = ingestionRepository;
+        this.objectMapper = objectMapper;
+        this.projectService = projectService;
+    }
+
+    @Transactional
+    public Long ingest(String repoUrl, String projectName, JobResult result) {
+        if (result == null) {
+            throw new IllegalArgumentException("JobResultDto không được null");
+        }
+
+        Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName);
+
+        String jobStatus = (result.status() != null && !result.status().isBlank()) ? result.status() : "done";
+        ingestionRepository.upsertAnalysisJob(projectId, result.jobId(), result.commitSha(), jobStatus);
+        ingestionRepository.updateProjectAfterIngest(projectId, result.commitSha(), result.jobId());
+
+        Map<String, Long> nodeIdToPk = upsertCodeMapNodes(projectId, result.codeMap());
+        replaceAndInsertNodeCalls(projectId, result.codeMap(), nodeIdToPk);
+        upsertDocumentsAndSpecs(projectId, result.documents());
+
+        return projectId;
+    }
+
+    private Map<String, Long> upsertCodeMapNodes(Long projectId, List<CodeMapNode> nodes) {
+        Map<String, Long> nodeIdToPk = new HashMap<>();
+
+        for (CodeMapNode node : nodes) {
+            if (node.nodeId() == null || node.nodeId().isBlank()) {
+                continue;
+            }
+            int startLine = node.startLine() != null ? node.startLine() : 0;
+            int endLine = node.endLine() != null ? node.endLine() : 0;
+
+            ingestionRepository.upsertCodeMapNode(
+                    projectId,
+                    node.nodeId(),
+                    node.name(),
+                    node.filePath(),
+                    startLine,
+                    endLine
+            );
+
+            Long pk = ingestionRepository.findCodeMapNodeId(projectId, node.nodeId());
+            if (pk != null) {
+                nodeIdToPk.put(node.nodeId(), pk);
+            }
+        }
+        return nodeIdToPk;
+    }
+
+    private void replaceAndInsertNodeCalls(
+            Long projectId,
+            List<CodeMapNode> nodes,
+            Map<String, Long> nodeIdToPk
+    ) {
+        ingestionRepository.deleteNodeCallsByProjectId(projectId);
+
+        for (CodeMapNode node : nodes) {
+            String callerNodeId = node.nodeId();
+            if (callerNodeId == null || callerNodeId.isBlank()) {
+                continue;
+            }
+            Long callerPk = nodeIdToPk.get(callerNodeId);
+
+            for (String calleeNodeId : node.calls()) {
+                if (calleeNodeId == null || calleeNodeId.isBlank()) {
+                    continue;
+                }
+                Long calleePk = nodeIdToPk.get(calleeNodeId);
+                String status = (calleePk != null) ? STATUS_ANALYZED : STATUS_UNPARSED;
+
+                ingestionRepository.insertNodeCall(
+                        projectId,
+                        callerPk,
+                        callerNodeId,
+                        calleeNodeId,
+                        calleePk,
+                        status
+                );
+            }
+        }
+    }
+
+    private void upsertDocumentsAndSpecs(Long projectId, List<DocumentDto> documents) {
+        for (DocumentDto doc : documents) {
+            if (doc.docId() == null || doc.docId().isBlank()) {
+                continue;
+            }
+            String sourceNodeIdsJson = toJsonArray(doc.sourceNodeIds());
+
+            ingestionRepository.upsertDocument(
+                    projectId,
+                    doc.docId(),
+                    doc.title(),
+                    doc.path(),
+                    doc.markdown(),
+                    doc.mermaidDiagram(),
+                    sourceNodeIdsJson
+            );
+
+            Long documentPk = ingestionRepository.findDocumentId(projectId, doc.docId());
+            if (documentPk == null) {
+                continue;
+            }
+
+            ingestionRepository.deleteSpecsByDocumentId(documentPk);
+            for (SpecItem spec : doc.specs()) {
+                if (spec.key() == null) {
+                    continue;
+                }
+                ingestionRepository.insertDocSpec(
+                        documentPk,
+                        spec.key(),
+                        spec.value() != null ? spec.value() : ""
+                );
+            }
+        }
+    }
+
+    private String toJsonArray(List<String> items) {
+        try {
+            return objectMapper.writeValueAsString(items == null ? List.of() : items);
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("Không thể serialize source_node_ids sang JSON", e);
+        }
     }
 }
