@@ -1,6 +1,19 @@
 package com.example.docsportal.code;
 
 import org.springframework.stereotype.Service;
+import com.example.docsportal.domain.SourceFileRepository;
+import org.springframework.beans.factory.annotation.Value;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /**
  * Service tải và cache mã nguồn gốc theo commit_sha để phục vụ trích dẫn và kiểm tra drift.
@@ -8,6 +21,18 @@ import org.springframework.stereotype.Service;
 @Service
 public class CodeSourceService {
 
+    private static final long GIT_TIMEOUT_SECONDS = 120;
+
+    private final Path cacheBaseDir;
+    private final SourceFileRepository sourceFileRepository;
+
+    public CodeSourceService(
+            @Value("${code.cache-dir:./cache/repos}") String cacheDir,
+            SourceFileRepository sourceFileRepository
+    ) {
+        this.cacheBaseDir = Path.of(cacheDir);
+        this.sourceFileRepository = sourceFileRepository;
+    }
     /**
      * Tải hoặc cập nhật mã nguồn repository tại đúng commit_sha vào thư mục cache.
      *
@@ -15,8 +40,57 @@ public class CodeSourceService {
      * @param commitSha mã commit SHA
      */
     public void fetchSource(String repoUrl, String commitSha) {
-        // TODO: Clone/checkout mã nguồn theo commit_sha vào code.cache-dir
-        throw new UnsupportedOperationException("TODO");
+        syncRepository(null, repoUrl, commitSha);
+    }
+
+    public void syncRepository(Long projectId, String repoUrl, String commitSha) {
+        Path tempCloneDir = null;
+        try {
+            Files.createDirectories(cacheBaseDir);
+            String safeCommit = sanitizeCommitFolder(commitSha);
+            tempCloneDir = Files.createTempDirectory(cacheBaseDir, "clone-" + safeCommit + "-");
+
+            // Clone tạm vào thư mục riêng rồi checkout đúng commit_sha
+            runCommand(List.of("git", "clone", "--no-checkout", repoUrl, tempCloneDir.toString()));
+            runCommand(List.of("git", "-C", tempCloneDir.toString(), "checkout", commitSha));
+
+            if (projectId != null) {
+                final Path rootDir = tempCloneDir;
+                try (Stream<Path> walk = Files.walk(rootDir)) {
+                    List<Path> files = walk
+                            .filter(Files::isRegularFile)
+                            .filter(p -> !SourceFileProcessor.isSkippedPath(rootDir, p))
+                            .toList();
+
+                    for (Path file : files) {
+                        try {
+                            SourceFileProcessor.ParsedSourceFile parsed =
+                                    SourceFileProcessor.readAndNormalize(rootDir, file);
+                            sourceFileRepository.upsert(
+                                    projectId,
+                                    commitSha,
+                                    parsed.filePath(),
+                                    parsed.content(),
+                                    parsed.totalLines()
+                            );
+                        } catch (IOException ignored) {
+                            // Bỏ qua file không đọc được dạng UTF-8
+                        }
+                    }
+                }
+            }
+        } catch (IOException | InterruptedException ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException(
+                    "Lỗi tải/checkout mã nguồn cho repo=" + repoUrl + ", commit=" + commitSha,
+                    ex
+            );
+        } finally {
+            // Luôn xóa bản clone tạm sau khi xử lý xong hoặc khi có lỗi
+            SourceFileProcessor.deleteTempDirQuietly(tempCloneDir);
+        }
     }
 
     /**
@@ -31,6 +105,55 @@ public class CodeSourceService {
      */
     public String readLines(String repoUrl, String commitSha, String filePath, int startLine, int endLine) {
         // TODO: Đọc file từ cache theo commit_sha và trả về các dòng [startLine..endLine]
-        throw new UnsupportedOperationException("TODO");
+        Path commitDir = cacheBaseDir.resolve(sanitizeCommitFolder(commitSha));
+        String cleanRelPath = filePath.replace('\\', '/').replaceAll("^/+", "");
+        Path targetFile = commitDir.resolve(cleanRelPath).normalize();
+
+        if (!targetFile.startsWith(commitDir.normalize()) || !Files.isRegularFile(targetFile)) {
+            throw new IllegalArgumentException("Không tìm thấy file trong cache: " + filePath);
+        }
+
+        try {
+            SourceFileProcessor.ParsedSourceFile parsed = SourceFileProcessor.readAndNormalize(commitDir, targetFile);
+            int total = parsed.totalLines();
+            if (total == 0) {
+                return "";
+            }
+            String[] lines = parsed.content().split("\n", -1);
+            int safeStart = Math.max(1, Math.min(startLine, total));
+            int safeEnd = Math.max(safeStart, Math.min(endLine, total));
+            return String.join("\n", Arrays.asList(lines).subList(safeStart - 1, safeEnd));
+        } catch (IOException ex) {
+            throw new IllegalStateException("Lỗi đọc file: " + filePath, ex);
+        }
+    }
+    private String sanitizeCommitFolder(String commitSha) {
+        return commitSha.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    private void runCommand(List<String> command) throws IOException, InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                output.append(line).append('\n');
+            }
+        }
+
+        if (!process.waitFor(GIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IOException("Lệnh git quá thời gian cho phép: " + String.join(" ", command));
+        }
+
+        if (process.exitValue() != 0) {
+            throw new IOException(
+                    "Lệnh git thất bại (" + process.exitValue() + "): " + String.join(" ", command) + "\n" + output
+            );
+        }
     }
 }
