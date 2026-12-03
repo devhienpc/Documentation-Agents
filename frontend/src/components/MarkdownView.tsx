@@ -1,75 +1,190 @@
-import { useMemo } from 'react';
-import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
+import { Children, Fragment, type ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import MermaidView from './MermaidView';
 import {
-  enrichMarkdownWithSourceNodes,
-  linkifyCitationsForMarkdown,
-  parseCitationHref,
-  type SourceCodeNode,
-} from '../utils/parseCitation';
-import CitationLink from './CitationLink';
+  normalizeSpecs,
+  type CodeMapNode,
+  type DocumentSpecs,
+  type OpenCodeFn,
+} from '../types/docs';
+import { parseCitation } from '../utils/parseCitation';
 
 export interface MarkdownViewProps {
   /** Nội dung Markdown của tài liệu */
   content: string;
-  /** Bản đồ mã nguồn (code_map) dùng để khớp tên hàm khi markdown chưa có [file:start-end] */
-  codeMap?: SourceCodeNode[];
-  /** Danh sách node_id gắn với tài liệu hiện tại */
-  sourceNodeIds?: string[];
-  /** ID dự án để truyền khi gọi endpoint mã nguồn */
-  projectId?: string;
+  /** Bảng thông số specs từ JSON (giữ nguyên thứ tự key gốc, không sắp xếp) */
+  specs?: DocumentSpecs;
+  /** Sơ đồ Mermaid tách riêng (nếu dữ liệu trả về qua trường mermaid_diagram) */
+  mermaidDiagram?: string;
+  /** Bản đồ code_map để truyền xuống MermaidView ánh xạ node_id */
+  codeMap?: CodeMapNode[];
+  /** Hàm mở trình xem code dùng chung openCode(file_path, start_line, end_line) */
+  openCode?: OpenCodeFn;
   /** Callback tùy chọn khi người dùng bấm vào một trích dẫn [file:start-end] */
   onCitationClick?: (citation: string) => void;
+  /** Ẩn bảng specs bên trong MarkdownView khi DocsPage hiển thị Specs ở cột phải riêng */
+  hideSpecs?: boolean;
+}
+
+const CITATION_REGEX = /(\[[^\]\s:]+:\d+-\d+\])/g;
+
+function renderWithCitations(
+  children: ReactNode,
+  openCode?: OpenCodeFn,
+  onCitationClick?: (citation: string) => void
+): ReactNode {
+  return Children.map(children, (child, idx) => {
+    if (typeof child !== 'string') {
+      return child;
+    }
+
+    const parts = child.split(CITATION_REGEX);
+    if (parts.length === 1) {
+      return child;
+    }
+
+    return (
+      <Fragment key={idx}>
+        {parts.map((part, partIdx) => {
+          const parsed = part.startsWith('[') && part.endsWith(']')
+            ? parseCitation(part)
+            : null;
+          if (!parsed) {
+            return <Fragment key={partIdx}>{part}</Fragment>;
+          }
+
+          return (
+            <button
+              key={partIdx}
+              type="button"
+              className="citation-chip"
+              onClick={() => {
+                onCitationClick?.(part);
+                openCode?.(parsed.filePath, parsed.startLine, parsed.endLine);
+              }}
+              title={`Xem code: ${parsed.filePath} (dòng ${parsed.startLine}-${parsed.endLine})`}
+            >
+              {parsed.filePath}:{parsed.startLine}-{parsed.endLine}
+            </button>
+          );
+        })}
+      </Fragment>
+    );
+  });
 }
 
 /**
- * Component hiển thị nội dung tài liệu dạng Markdown bằng react-markdown.
- * Tự động chuyển [file_path:start-end] (và tên hàm khớp trong source_node_ids) thành link mở CodeViewer.
+ * Component hiển thị vùng đọc Markdown (có tích hợp MermaidView)
+ * và bảng Specs đặt CẠNH vùng đọc Markdown theo bố cục 2 cột.
+ * Bảng Specs luôn giữ nguyên thứ tự gốc của các key trong JSON trả về.
  */
 export default function MarkdownView({
   content,
-  codeMap,
-  sourceNodeIds,
-  projectId,
+  specs,
+  mermaidDiagram,
+  codeMap = [],
+  openCode,
   onCitationClick,
+  hideSpecs = false,
 }: MarkdownViewProps) {
-  const preparedMarkdown = useMemo(() => {
-    const enriched = enrichMarkdownWithSourceNodes(content, codeMap, sourceNodeIds);
-    return linkifyCitationsForMarkdown(enriched);
-  }, [content, codeMap, sourceNodeIds]);
+  // Giữ đúng thứ tự gốc từ JSON, không sắp xếp theo bảng chữ cái
+  const orderedSpecs = normalizeSpecs(specs);
+  const trimmedStandaloneMermaid = mermaidDiagram?.trim() ?? '';
+  const hasEmbeddedMermaid = /```mermaid\b/i.test(content);
 
-  return (
-    <div className="markdown-view">
+  const articleNode = (
+    <article className="markdown-article">
       <ReactMarkdown
-        urlTransform={(url) => {
-          if (url.startsWith('#cite:')) {
-            return url;
-          }
-          return defaultUrlTransform(url);
-        }}
         components={{
-          a: ({ href, children }) => {
-            const parsed = parseCitationHref(href);
-            if (parsed) {
+          p: ({ children }) => (
+            <p>{renderWithCitations(children, openCode, onCitationClick)}</p>
+          ),
+          li: ({ children }) => (
+            <li>{renderWithCitations(children, openCode, onCitationClick)}</li>
+          ),
+          pre: ({ children }) => {
+            // Nếu bên trong pre là block mermaid, MermaidView đã tự bọc container riêng
+            const childArray = Children.toArray(children);
+            const first = childArray[0] as
+              | { props?: { className?: string } }
+              | undefined;
+            if (first?.props?.className?.includes('language-mermaid')) {
+              return <>{children}</>;
+            }
+            return <pre className="markdown-pre">{children}</pre>;
+          },
+          code: ({ className, children, ...rest }) => {
+            const isMermaid = Boolean(className?.includes('language-mermaid'));
+            if (isMermaid) {
+              const diagramSource = String(children).replace(/\n$/, '');
               return (
-                <CitationLink
-                  citation={parsed}
-                  variant="inline"
-                  projectId={projectId}
-                  onClick={onCitationClick}
+                <MermaidView
+                  diagram={diagramSource}
+                  codeMap={codeMap}
+                  openCode={openCode}
                 />
               );
             }
-
             return (
-              <a href={href} target="_blank" rel="noreferrer">
+              <code className={className ? `markdown-code ${className}` : 'markdown-inline-code'} {...rest}>
                 {children}
-              </a>
+              </code>
             );
           },
         }}
       >
-        {preparedMarkdown}
+        {content}
       </ReactMarkdown>
+
+      {trimmedStandaloneMermaid && !hasEmbeddedMermaid && (
+        <div className="markdown-standalone-mermaid">
+          <MermaidView
+            diagram={trimmedStandaloneMermaid}
+            codeMap={codeMap}
+            openCode={openCode}
+          />
+        </div>
+      )}
+    </article>
+  );
+
+  if (hideSpecs) {
+    return articleNode;
+  }
+
+  return (
+    <div className="markdown-specs-layout">
+      {articleNode}
+
+      <aside className="specs-panel" aria-label="Bảng đặc tả kỹ thuật (Specs)">
+        <div className="specs-panel-header">
+          <h2 className="specs-panel-title">Đặc tả tóm tắt (Specs)</h2>
+          <span className="specs-panel-count">{orderedSpecs.length} mục</span>
+        </div>
+
+        {orderedSpecs.length === 0 ? (
+          <p className="specs-empty">Tài liệu này chưa có dữ liệu specs.</p>
+        ) : (
+          <table className="specs-table">
+            <thead>
+              <tr>
+                <th scope="col">Mục</th>
+                <th scope="col">Nội dung</th>
+              </tr>
+            </thead>
+            <tbody>
+              {orderedSpecs.map((spec, index) => (
+                <tr key={`${index}-${spec.key}`}>
+                  <th scope="row" className="specs-key-cell">
+                    {spec.key}
+                  </th>
+                  <td className="specs-value-cell">{spec.value}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </aside>
     </div>
   );
 }
