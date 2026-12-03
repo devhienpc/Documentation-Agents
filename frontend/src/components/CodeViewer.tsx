@@ -12,6 +12,18 @@ export interface CodeViewerProps {
   startLine?: number;
   /** Dòng kết thúc highlight (1-based) */
   endLine?: number;
+  /** Dòng bắt đầu của đoạn code (mặc định 1) */
+  baseLine?: number;
+  /** Trạng thái đang tải mã nguồn */
+  isLoading?: boolean;
+  /** Thông báo lỗi nếu tải mã nguồn thất bại */
+  error?: string | null;
+  /** Nguồn dữ liệu ('api' | 'mock') */
+  source?: 'api' | 'mock';
+  /** Lý do fallback sang mock nếu có */
+  fallbackReason?: string;
+  /** Khóa kích hoạt cuộn lại khi mở trích dẫn */
+  scrollKey?: number;
   /** Callback đóng bảng xem mã nguồn (tùy chọn) */
   onClose?: () => void;
 }
@@ -25,6 +37,12 @@ export default function CodeViewer({
   code,
   startLine,
   endLine,
+  baseLine = 1,
+  isLoading = false,
+  error = null,
+  source,
+  fallbackReason,
+  scrollKey,
   onClose,
 }: CodeViewerProps) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -42,7 +60,7 @@ export default function CodeViewer({
       top: Math.max(0, targetTop),
       behavior: 'smooth',
     });
-  }, [filePath, startLine, endLine]);
+  }, [filePath, startLine, endLine, scrollKey]);
 
   const hasRange =
     typeof startLine === 'number' &&
@@ -76,9 +94,14 @@ export default function CodeViewer({
       </header>
 
       <div ref={bodyRef} className="code-viewer-body">
+        {isLoading && <p style={{ padding: '12px' }}>Đang tải mã nguồn...</p>}
+        {error && <p style={{ padding: '12px', color: '#dc2626' }}>{error}</p>}
+        {!isLoading && source === 'mock' && fallbackReason && (
+          <p style={{ padding: '6px 12px', fontSize: '12px', opacity: 0.75 }}>{fallbackReason}</p>
+        )}
         <div className="code-viewer-lines">
           {lines.map((lineText, idx) => {
-            const lineNumber = idx + 1;
+            const lineNumber = baseLine + idx;
             const isHighlighted =
               hasRange && lineNumber >= startLine! && lineNumber <= endLine!;
             const isFirstHighlighted = hasRange && lineNumber === startLine;
