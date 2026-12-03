@@ -1,6 +1,7 @@
 package com.example.docsportal.api;
 
 import com.example.docsportal.domain.ProjectQueryRepository;
+import com.example.docsportal.dto.DocDetailResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;

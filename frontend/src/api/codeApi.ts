@@ -1,5 +1,5 @@
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-const CODE_ENDPOINT = import.meta.env.VITE_CODE_ENDPOINT || '/api/code';
+const CODE_ENDPOINT = import.meta.env.VITE_CODE_ENDPOINT || '/api/files';
 
 export interface FetchCodeParams {
   filePath: string;
@@ -201,10 +201,16 @@ function normalizePayload(
   } else if (typeof obj.source === 'string') {
     code = obj.source;
   } else if (Array.isArray(obj.lines)) {
-    code = obj.lines.map((line) => String(line)).join('\n');
+    code = obj.lines
+      .map((line) =>
+        typeof line === 'object' && line !== null && 'content' in line
+          ? String((line as { content?: unknown }).content ?? '')
+          : String(line)
+      )
+      .join('\n');
   }
 
-  if (!code) {
+  if (code === undefined || code === null) {
     throw new Error('Endpoint mã nguồn không trả về nội dung code.');
   }
 
@@ -214,7 +220,9 @@ function normalizePayload(
       ? obj.baseLine
       : typeof obj.base_line === 'number'
         ? obj.base_line
-        : undefined;
+        : typeof obj.startLine === 'number'
+          ? obj.startLine
+          : undefined;
 
   const expectedSlice = requestedEnd - requestedStart + 1;
   const baseLine =
@@ -246,13 +254,10 @@ export async function fetchCodeSnippet({
   const normalizedEnd = Math.max(normalizedStart, endLine);
 
   const params = new URLSearchParams({
-    file_path: filePath,
-    start_line: String(normalizedStart),
-    end_line: String(normalizedEnd),
+    path: filePath,
+    start: '1',
+    projectId: projectId || '1',
   });
-  if (projectId) {
-    params.set('project_id', projectId);
-  }
 
   const url = `${BASE_URL}${CODE_ENDPOINT}?${params.toString()}`;
 

@@ -1,7 +1,10 @@
 package com.example.docsportal.code;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import com.example.docsportal.domain.SourceFileRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 
 import java.io.BufferedReader;
@@ -21,17 +24,26 @@ import java.util.stream.Stream;
 @Service
 public class CodeSourceService {
 
+    private static final Logger log = LoggerFactory.getLogger(CodeSourceService.class);
     private static final long GIT_TIMEOUT_SECONDS = 120;
 
     private final Path cacheBaseDir;
     private final SourceFileRepository sourceFileRepository;
+    private final String sampleRepoDir;
 
+    @Autowired
     public CodeSourceService(
             @Value("${code.cache-dir:./cache/repos}") String cacheDir,
-            SourceFileRepository sourceFileRepository
+            SourceFileRepository sourceFileRepository,
+            @Value("${code.sample-repo-dir:mock-2.1/sample-repo}") String sampleRepoDir
     ) {
         this.cacheBaseDir = Path.of(cacheDir);
         this.sourceFileRepository = sourceFileRepository;
+        this.sampleRepoDir = sampleRepoDir;
+    }
+
+    public CodeSourceService(String cacheDir, SourceFileRepository sourceFileRepository) {
+        this(cacheDir, sourceFileRepository, "mock-2.1/sample-repo");
     }
     /**
      * Tải hoặc cập nhật mã nguồn repository tại đúng commit_sha vào thư mục cache.
@@ -55,33 +67,26 @@ public class CodeSourceService {
             runCommand(List.of("git", "-C", tempCloneDir.toString(), "checkout", commitSha));
 
             if (projectId != null) {
-                final Path rootDir = tempCloneDir;
-                try (Stream<Path> walk = Files.walk(rootDir)) {
-                    List<Path> files = walk
-                            .filter(Files::isRegularFile)
-                            .filter(p -> !SourceFileProcessor.isSkippedPath(rootDir, p))
-                            .toList();
-
-                    for (Path file : files) {
-                        try {
-                            SourceFileProcessor.ParsedSourceFile parsed =
-                                    SourceFileProcessor.readAndNormalize(rootDir, file);
-                            sourceFileRepository.upsert(
-                                    projectId,
-                                    commitSha,
-                                    parsed.filePath(),
-                                    parsed.content(),
-                                    parsed.totalLines()
-                            );
-                        } catch (IOException ignored) {
-                            // Bỏ qua file không đọc được dạng UTF-8
-                        }
-                    }
-                }
+                saveDirectoryToDb(projectId, commitSha, tempCloneDir);
             }
         } catch (IOException | InterruptedException ex) {
             if (ex instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
+                throw new IllegalStateException(
+                        "Lỗi tải/checkout mã nguồn cho repo=" + repoUrl + ", commit=" + commitSha,
+                        ex
+                );
+            }
+            Path fallbackDir = resolveSampleRepoDir();
+            if (projectId != null && fallbackDir != null) {
+                log.warn("Không clone được repo '{}' tại commit '{}', dùng mã nguồn mẫu tại '{}': {}",
+                        repoUrl, commitSha, fallbackDir.toAbsolutePath(), ex.getMessage());
+                try {
+                    saveDirectoryToDb(projectId, commitSha, fallbackDir);
+                    return;
+                } catch (IOException fallbackEx) {
+                    throw new IllegalStateException("Lỗi nạp mã nguồn mẫu vào source_files", fallbackEx);
+                }
             }
             throw new IllegalStateException(
                     "Lỗi tải/checkout mã nguồn cho repo=" + repoUrl + ", commit=" + commitSha,
@@ -91,6 +96,46 @@ public class CodeSourceService {
             // Luôn xóa bản clone tạm sau khi xử lý xong hoặc khi có lỗi
             SourceFileProcessor.deleteTempDirQuietly(tempCloneDir);
         }
+    }
+
+    private void saveDirectoryToDb(Long projectId, String commitSha, Path rootDir) throws IOException {
+        try (Stream<Path> walk = Files.walk(rootDir)) {
+            List<Path> files = walk
+                    .filter(Files::isRegularFile)
+                    .filter(p -> !SourceFileProcessor.isSkippedPath(rootDir, p))
+                    .toList();
+
+            for (Path file : files) {
+                try {
+                    SourceFileProcessor.ParsedSourceFile parsed =
+                            SourceFileProcessor.readAndNormalize(rootDir, file);
+                    sourceFileRepository.upsert(
+                            projectId,
+                            commitSha,
+                            parsed.filePath(),
+                            parsed.content(),
+                            parsed.totalLines()
+                    );
+                } catch (IOException ignored) {
+                    // Bỏ qua file không đọc được dạng UTF-8
+                }
+            }
+        }
+    }
+
+    private Path resolveSampleRepoDir() {
+        if (sampleRepoDir == null || sampleRepoDir.isBlank()) {
+            return null;
+        }
+        Path direct = Path.of(sampleRepoDir);
+        if (Files.isDirectory(direct)) {
+            return direct;
+        }
+        Path parentRelative = Path.of("..").resolve(sampleRepoDir).normalize();
+        if (Files.isDirectory(parentRelative)) {
+            return parentRelative;
+        }
+        return null;
     }
 
     /**

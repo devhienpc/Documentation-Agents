@@ -41,6 +41,46 @@
   },
   {
     "id": "q06",
+    "type": "single_file",
+    "note": "MẪU",
+    "question": "Authentication dùng JWT Bearer hay session cookie?",
+    "expected_doc_id": "doc-auth-01",
+    "expected_spec_key_contains": ["auth_type"]
+  },
+  {
+    "id": "q07",
+    "type": "single_file",
+    "note": "MẪU",
+    "question": "Route GET /api/users/me trả về thông tin gì?",
+    "expected_doc_id": "doc-user-02",
+    "expected_spec_key_contains": ["endpoint"]
+  },
+  {
+    "id": "q08",
+    "type": "single_file",
+    "note": "MẪU",
+    "question": "API /api/users/me cho phép tối đa bao nhiêu request mỗi phút?",
+    "expected_doc_id": "doc-user-02",
+    "expected_spec_key_contains": ["rate_limit"]
+  },
+  {
+    "id": "q09",
+    "type": "single_file",
+    "note": "MẪU",
+    "question": "Phương thức HTTP của endpoint /api/auth/login là POST hay GET?",
+    "expected_doc_id": "doc-auth-01",
+    "expected_spec_key_contains": ["endpoint"]
+  },
+  {
+    "id": "q10",
+    "type": "single_file",
+    "note": "MẪU",
+    "question": "Tài liệu xác thực người dùng định nghĩa auth_type nào?",
+    "expected_doc_id": "doc-auth-01",
+    "expected_spec_key_contains": ["auth_type"]
+  },
+  {
+    "id": "q11",
     "type": "multi_file",
     "note": "MẪU",
     "question": "Sau khi login thành công lấy JWT Bearer token thì gọi endpoint nào để xem profile?",
@@ -48,7 +88,7 @@
     "expected_spec_key_contains": ["endpoint"]
   },
   {
-    "id": "q07",
+    "id": "q12",
     "type": "multi_file",
     "note": "MẪU",
     "question": "Luồng xác thực JWT Bearer bắt đầu từ endpoint đăng nhập nào?",
@@ -56,7 +96,7 @@
     "expected_spec_key_contains": ["auth_type", "endpoint"]
   },
   {
-    "id": "q08",
+    "id": "q13",
     "type": "multi_file",
     "note": "MẪU",
     "question": "API GET /api/users/me có bị giới hạn số request mỗi phút không?",
@@ -64,7 +104,7 @@
     "expected_spec_key_contains": ["rate_limit"]
   },
   {
-    "id": "q09",
+    "id": "q14",
     "type": "multi_file",
     "note": "MẪU",
     "question": "Để gọi /api/users/me cần loại token xác thực gì từ hệ thống auth?",
@@ -72,7 +112,7 @@
     "expected_spec_key_contains": ["auth_type"]
   },
   {
-    "id": "q10",
+    "id": "q15",
     "type": "multi_file",
     "note": "MẪU",
     "question": "Hệ thống có những endpoint nào cho auth login và user profile?",
@@ -80,33 +120,69 @@
     "expected_spec_key_contains": ["endpoint"]
   },
   {
-    "id": "q11",
+    "id": "q16",
+    "type": "multi_file",
+    "note": "MẪU",
+    "question": "Bearer token cấp ở /api/auth/login dùng để xác thực cho API hồ sơ nào?",
+    "expected_doc_id": "doc-user-02",
+    "expected_spec_key_contains": ["endpoint"]
+  },
+  {
+    "id": "q17",
+    "type": "multi_file",
+    "note": "MẪU",
+    "question": "Khi người dùng đã có JWT Bearer từ login thì rate_limit của /api/users/me là bao nhiêu?",
+    "expected_doc_id": "doc-user-02",
+    "expected_spec_key_contains": ["rate_limit"]
+  },
+  {
+    "id": "q18",
+    "type": "multi_file",
+    "note": "MẪU",
+    "question": "Cơ chế auth_type của API đăng nhập trước khi truy cập GET /api/users/me là gì?",
+    "expected_doc_id": "doc-auth-01",
+    "expected_spec_key_contains": ["auth_type"]
+  },
+  {
+    "id": "q19",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
     "question": "Cổng thanh toán VNPay và Stripe được cấu hình ở file nào?"
   },
   {
-    "id": "q12",
+    "id": "q20",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
     "question": "Hệ thống xử lý WebSocket realtime notification như thế nào?"
   },
   {
-    "id": "q13",
+    "id": "q21",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
     "question": "Schema GraphQL cho bảng hóa đơn nằm ở đâu?"
   },
   {
-    "id": "q14",
+    "id": "q22",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
     "question": "Luồng gửi email OTP xác nhận quên mật khẩu dùng SMTP server nào?"
   },
   {
-    "id": "q15",
+    "id": "q23",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
     "question": "Cấu hình đăng nhập OAuth2 bằng Google và GitHub ở đâu?"
+  },
+  {
+    "id": "q24",
+    "type": "trap",
+    "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
+    "question": "Hệ thống lưu trữ file upload lên Amazon S3 bucket nào?"
+  },
+  {
+    "id": "q25",
+    "type": "trap",
+    "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
+    "question": "Cronjob đồng bộ dữ liệu sang Elasticsearch chạy lúc mấy giờ?"
   }
 ]

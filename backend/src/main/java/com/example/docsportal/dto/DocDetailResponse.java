@@ -1,4 +1,4 @@
-package com.example.docsportal.api;
+package com.example.docsportal.dto;
 
 import com.fasterxml.jackson.databind.JsonNode;
 

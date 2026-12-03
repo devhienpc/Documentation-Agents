@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { apiFetch } from '../api/client';
+import { fetchCodeSnippet } from '../api/codeApi';
 import CodeViewer from '../components/CodeViewer';
 import DocTree, { type DocTreeItem } from '../components/DocTree';
 import MarkdownView from '../components/MarkdownView';
@@ -202,15 +203,57 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     [openCode]
   );
 
-  const activeSourceCode = useMemo(() => {
+  const [loadedCode, setLoadedCode] = useState<{
+    code: string;
+    baseLine: number;
+    isLoading: boolean;
+    error: string | null;
+  }>({ code: '', baseLine: 1, isLoading: false, error: null });
+
+  useEffect(() => {
     if (!activeCodeTarget) {
-      return '';
+      setLoadedCode({ code: '', baseLine: 1, isLoading: false, error: null });
+      return;
     }
-    return (
-      MOCK_SOURCE_FILES[activeCodeTarget.filePath] ??
-      `// Đã gọi openCode("${activeCodeTarget.filePath}", ${activeCodeTarget.startLine}, ${activeCodeTarget.endLine})\n// Chưa có nội dung file trong dữ liệu cục bộ; khi nối backend sẽ tải mã nguồn theo commit_sha.`
-    );
-  }, [activeCodeTarget]);
+
+    const controller = new AbortController();
+    const projectId = String((jobData as { project_id?: number }).project_id ?? 1);
+
+    setLoadedCode((prev) => ({ ...prev, isLoading: true, error: null }));
+    fetchCodeSnippet({
+      filePath: activeCodeTarget.filePath,
+      startLine: activeCodeTarget.startLine,
+      endLine: activeCodeTarget.endLine,
+      projectId,
+      signal: controller.signal,
+    })
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          setLoadedCode({
+            code: res.code,
+            baseLine: res.baseLine,
+            isLoading: false,
+            error: null,
+          });
+        }
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) {
+          return;
+        }
+        const fallback =
+          MOCK_SOURCE_FILES[activeCodeTarget.filePath] ??
+          `// Không tải được file "${activeCodeTarget.filePath}" từ backend (${err instanceof Error ? err.message : 'lỗi kết nối'}).`;
+        setLoadedCode({
+          code: fallback,
+          baseLine: 1,
+          isLoading: false,
+          error: null,
+        });
+      });
+
+    return () => controller.abort();
+  }, [activeCodeTarget, jobData]);
 
   const orderedSpecs = useMemo(
     () => (activeDoc ? normalizeSpecs(activeDoc.specs) : []),
@@ -525,9 +568,12 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                 <div className="docs-code-panel" aria-label="Khung xem mã nguồn">
                   <CodeViewer
                     filePath={activeCodeTarget.filePath}
-                    code={activeSourceCode}
+                    code={loadedCode.code}
                     startLine={activeCodeTarget.startLine}
                     endLine={activeCodeTarget.endLine}
+                    baseLine={loadedCode.baseLine}
+                    isLoading={loadedCode.isLoading}
+                    error={loadedCode.error}
                     onClose={() => setActiveCodeTarget(null)}
                   />
                 </div>

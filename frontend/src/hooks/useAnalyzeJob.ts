@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ApiError, fetchJob, startAnalysis } from '../api/client';
+import { ApiError, analyzeViaBackend, fetchJob } from '../api/client';
 import { MOCK_JOB_RESULT } from '../data/mockDocsData';
 import type { JobResultData } from '../types/docs';
 
@@ -68,10 +68,23 @@ export function useAnalyzeJob() {
     setState({ phase: 'processing', repoUrl, branch, usingMock: false });
 
     try {
-      const accepted = await startAnalysis(repoUrl, branch, signal);
+      const analyzed = await analyzeViaBackend(repoUrl, branch, signal);
+      if (analyzed.status === 'done') {
+        const result = analyzed as JobResultData;
+        setState({
+          phase: 'done',
+          jobId: analyzed.job_id,
+          repoUrl,
+          branch,
+          result,
+          usingMock: false,
+        });
+        return;
+      }
+
       setState({
         phase: 'processing',
-        jobId: accepted.job_id,
+        jobId: analyzed.job_id,
         repoUrl,
         branch,
         usingMock: false,
@@ -79,7 +92,7 @@ export function useAnalyzeJob() {
 
       const deadline = Date.now() + MAX_WAIT_MS;
       for (;;) {
-        const job = await fetchJob(accepted.job_id, signal);
+        const job = await fetchJob(analyzed.job_id, signal);
 
         if (job.status === 'done') {
           const result = job as JobResultData;

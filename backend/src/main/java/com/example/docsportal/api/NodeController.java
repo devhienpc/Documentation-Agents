@@ -1,6 +1,7 @@
 package com.example.docsportal.api;
 
 import com.example.docsportal.domain.ProjectQueryRepository;
+import com.example.docsportal.dto.NodeDetailResponse;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;

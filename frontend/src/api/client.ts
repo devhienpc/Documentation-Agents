@@ -95,6 +95,21 @@ export type JobResponse = Partial<JobResultData> & {
 };
 
 /**
+ * POST /api/projects/analyze: gọi qua Backend Spring Boot để nạp JSON + mã nguồn gốc vào MySQL và Qdrant.
+ */
+export function analyzeViaBackend(
+  repoUrl: string,
+  branch: string,
+  signal?: AbortSignal
+): Promise<JobResponse & { project_id?: number }> {
+  return request<JobResponse & { project_id?: number }>(BASE_URL, '/api/projects/analyze', {
+    method: 'POST',
+    body: JSON.stringify({ repo_url: repoUrl, branch }),
+    signal,
+  });
+}
+
+/**
  * POST /api/v1/docs/analyze: kích hoạt phân tích repository.
  */
 export function startAnalysis(
