@@ -1,0 +1,56 @@
+import { useCodeViewer } from '../context/CodeViewerContext';
+import { openCode } from '../utils/openCode';
+import { formatCitation, type ParsedCitation } from '../utils/parseCitation';
+
+export interface CitationLinkProps {
+  citation: ParsedCitation;
+  variant?: 'inline' | 'chip';
+  projectId?: string;
+  onClick?: (citationText: string) => void;
+}
+
+/**
+ * Link / chip trích dẫn dùng chung cho MarkdownView và ChatBox.
+ * Khi bấm sẽ gọi hàm dùng chung openCode(file_path, start_line, end_line).
+ */
+export default function CitationLink({
+  citation,
+  variant = 'inline',
+  projectId,
+  onClick,
+}: CitationLinkProps) {
+  const { state } = useCodeViewer();
+  const label = formatCitation(citation.filePath, citation.startLine, citation.endLine);
+
+  const isActive =
+    state.isOpen &&
+    state.filePath === citation.filePath &&
+    state.startLine === citation.startLine &&
+    state.endLine === citation.endLine;
+
+  const handleClick = () => {
+    void openCode(citation.filePath, citation.startLine, citation.endLine, { projectId });
+    onClick?.(label);
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleClick}
+      aria-pressed={isActive}
+      className={`citation-link citation-link--${variant}${isActive ? ' is-active' : ''}`}
+      title={`Mở mã nguồn ${citation.filePath} (dòng ${citation.startLine}–${citation.endLine})`}
+    >
+      {variant === 'chip' ? (
+        <>
+          <span className="citation-link__file">{citation.filePath}</span>
+          <span className="citation-link__lines">
+            :{citation.startLine}–{citation.endLine}
+          </span>
+        </>
+      ) : (
+        label
+      )}
+    </button>
+  );
+}
