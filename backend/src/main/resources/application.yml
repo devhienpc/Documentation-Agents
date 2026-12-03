@@ -26,6 +26,8 @@ spring:
 group21:
   base-url: ${GROUP21_BASE_URL:http://localhost:3000}
   api-key: ${GROUP21_API_KEY:mock-api-key-example}
+  poll-interval-ms: 4000
+  poll-timeout-ms: 120000
 
 # Cấu hình LLM
 llm:
