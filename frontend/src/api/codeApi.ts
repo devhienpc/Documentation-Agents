@@ -278,21 +278,8 @@ export async function fetchCodeSnippet({
       throw error;
     }
 
-    const mockCode = MOCK_SOURCE_FILES[filePath];
-    if (mockCode !== undefined) {
-      const reason = error instanceof Error ? error.message : 'Endpoint chưa sẵn sàng';
-      return {
-        filePath,
-        code: mockCode,
-        startLine: normalizedStart,
-        endLine: normalizedEnd,
-        baseLine: 1,
-        source: 'mock',
-        fallbackReason: reason,
-      };
-    }
-
+    void MOCK_SOURCE_FILES;
     const message = error instanceof Error ? error.message : 'Không thể tải mã nguồn';
-    throw new Error(`Không lấy được mã nguồn "${filePath}" từ endpoint (${message}).`);
+    throw new Error(`Không lấy được mã nguồn "${filePath}" từ backend (${message}).`);
   }
 }

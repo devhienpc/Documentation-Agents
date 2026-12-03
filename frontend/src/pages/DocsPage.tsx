@@ -5,13 +5,20 @@ import { fetchCodeSnippet } from '../api/codeApi';
 import CodeViewer from '../components/CodeViewer';
 import DocTree, { type DocTreeItem } from '../components/DocTree';
 import MarkdownView from '../components/MarkdownView';
-import { MOCK_JOB_RESULT, MOCK_SOURCE_FILES } from '../data/mockDocsData';
 import {
   normalizeSpecs,
   type CodeMapNode,
   type JobResultData,
   type OpenCodeFn,
 } from '../types/docs';
+
+const EMPTY_JOB_RESULT: JobResultData = {
+  job_id: '',
+  status: '',
+  commit_sha: '',
+  code_map: [],
+  documents: [],
+};
 
 export interface DocsPageProps {
   /**
@@ -65,9 +72,10 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   const location = useLocation();
   const navResult = (location.state as { jobResult?: JobResultData } | null)?.jobResult;
   const initialData = initialDataProp ?? navResult;
-  const [jobData, setJobData] = useState<JobResultData>(initialData ?? MOCK_JOB_RESULT);
+  const [jobData, setJobData] = useState<JobResultData>(initialData ?? EMPTY_JOB_RESULT);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedDocId, setSelectedDocId] = useState<string>(
-    (initialData ?? MOCK_JOB_RESULT).documents[0]?.doc_id ?? ''
+    (initialData ?? EMPTY_JOB_RESULT).documents[0]?.doc_id ?? ''
   );
   const [activeCodeTarget, setActiveCodeTarget] = useState<ActiveCodeTarget | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
@@ -101,6 +109,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     }
 
     let cancelled = false;
+    setLoadError(null);
     apiFetch<JobResultData>('/api/docs')
       .then((data) => {
         if (!cancelled && data && Array.isArray(data.documents) && data.documents.length > 0) {
@@ -108,8 +117,12 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
           setSelectedDocId(data.documents[0].doc_id);
         }
       })
-      .catch(() => {
-        // Giữ dữ liệu mẫu khi backend chưa chạy để giao diện luôn xem và kiểm thử được
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(
+            `Không thể tải tài liệu từ Backend (${err instanceof Error ? err.message : 'lỗi kết nối'}). Hãy kiểm tra Backend đang chạy hoặc quay lại Trang chủ để phân tích dự án.`
+          );
+        }
       });
 
     return () => {
@@ -241,14 +254,11 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
         if (controller.signal.aborted) {
           return;
         }
-        const fallback =
-          MOCK_SOURCE_FILES[activeCodeTarget.filePath] ??
-          `// Không tải được file "${activeCodeTarget.filePath}" từ backend (${err instanceof Error ? err.message : 'lỗi kết nối'}).`;
         setLoadedCode({
-          code: fallback,
+          code: '',
           baseLine: 1,
           isLoading: false,
-          error: null,
+          error: `Không tải được file "${activeCodeTarget.filePath}" từ Backend (${err instanceof Error ? err.message : 'lỗi kết nối'}).`,
         });
       });
 
@@ -557,7 +567,11 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
               </>
             ) : (
               <div className="docs-empty-state">
-                <p>Chọn một tài liệu từ cây thư mục bên trái để xem nội dung.</p>
+                {loadError ? (
+                  <p style={{ color: '#dc2626', fontWeight: 500 }}>{loadError}</p>
+                ) : (
+                  <p>Chọn một tài liệu từ cây thư mục bên trái để xem nội dung.</p>
+                )}
               </div>
             )}
           </section>

@@ -1,4 +1,5 @@
 import { NavLink, Route, Routes } from 'react-router-dom';
+import BearMascot from './components/BearMascot';
 import HomePage from './pages/HomePage';
 import DocsPage from './pages/DocsPage';
 import ChatPage from './pages/ChatPage';
@@ -42,6 +43,8 @@ export default function App() {
           <Route path="/drift" element={<DriftPage />} />
         </Routes>
       </main>
+
+      <BearMascot />
     </div>
   );
 }

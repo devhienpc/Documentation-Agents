@@ -1,3 +1,4 @@
+
 package com.example.docsportal.search;
 
 import com.example.docsportal.dto.DocumentDto;
@@ -13,8 +14,10 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Tách một {@link DocumentDto} thành danh sách {@link Chunk} dựa trên mảng {@code specs}.
- * Không lập chỉ mục trường {@code markdown} và không so khớp cứng nội dung chữ của {@code key}.
+ * Tách một {@link DocumentDto} thành danh sách {@link Chunk} dựa trên mảng
+ * {@code specs}.
+ * Không lập chỉ mục trường {@code markdown} và không so khớp cứng nội dung chữ
+ * của {@code key}.
  */
 @Component
 public class Chunker {
@@ -33,7 +36,8 @@ public class Chunker {
     }
 
     /**
-     * Tách các spec của tài liệu thành các chunk có độ dài không vượt quá {@code maxChars}.
+     * Tách các spec của tài liệu thành các chunk có độ dài không vượt quá
+     * {@code maxChars}.
      */
     public List<Chunk> chunk(Long projectId, String commitSha, DocumentDto doc) {
         if (doc == null || doc.specs() == null || doc.specs().isEmpty()) {
@@ -74,8 +78,7 @@ public class Chunker {
             int position,
             int part,
             List<String> sourceNodeIds,
-            String text
-    ) {
+            String text) {
         String chunkId = doc.docId() + "#" + position + "#" + part;
         return new Chunk(
                 chunkId,
@@ -87,8 +90,7 @@ public class Chunker {
                 position,
                 part,
                 sourceNodeIds,
-                text
-        );
+                text);
     }
 
     private List<String> splitValue(String prefix, String value) {
@@ -132,7 +134,8 @@ public class Chunker {
     }
 
     /**
-     * Gom các dòng thuộc cùng một mục danh sách ("- " hoặc "1. ", "2. ") lại với nhau.
+     * Gom các dòng thuộc cùng một mục danh sách ("- " hoặc "1. ", "2. ") lại với
+     * nhau.
      */
     private List<String> groupLogicalItems(String value) {
         String[] lines = value.split("\\r?\\n", -1);
@@ -149,7 +152,8 @@ public class Chunker {
             } else if (currentItem.isEmpty()) {
                 currentItem.append(line);
             } else {
-                // Nếu dòng trước không phải list item và dòng này cũng không phải, tách theo dòng
+                // Nếu dòng trước không phải list item và dòng này cũng không phải, tách theo
+                // dòng
                 if (!LIST_ITEM_START.matcher(currentItem.toString()).matches()) {
                     items.add(currentItem.toString());
                     currentItem.setLength(0);
