@@ -14,7 +14,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-// Nạp dữ liệu JobResultDto từ Nhóm 2.1 vào MySQL thông qua IngestionRepository.
+// Nạp dữ liệu JobResultDto  vào MySQL thông qua IngestionRepository.
 @Service
 public class IngestionService {
 
@@ -104,7 +104,7 @@ public class IngestionService {
                 Long calleePk = nodeIdToPk.get(calleeNodeId);
                 String status = (calleePk != null) ? STATUS_ANALYZED : STATUS_UNPARSED;
 
-                ingestionRepository.insertNodeCall(
+                ingestionRepository.upsertNodeCall(
                         projectId,
                         callerPk,
                         callerNodeId,

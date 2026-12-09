@@ -1,7 +1,9 @@
-import { useMemo, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { NOT_FOUND_CHAT_MESSAGE, type ProjectSummary } from '../api/chatApi';
 import {
   extractCitations,
   formatCitation,
+  normalizeCitation,
   splitTextWithCitations,
   type ParsedCitation,
 } from '../utils/parseCitation';
@@ -19,16 +21,49 @@ export interface ChatMessageItem {
 export interface ChatBoxProps {
   /** ID dự án đang hỏi đáp */
   projectId: string;
+  /** Danh sách dự án từ backend để người dùng chọn (tùy chọn) */
+  projects?: ProjectSummary[];
+  /** Callback đổi dự án đang hỏi đáp */
+  onProjectChange?: (projectId: string) => void;
   /** Danh sách tin nhắn trong phiên chat */
   messages: ChatMessageItem[];
   /** Trạng thái đang chờ phản hồi */
   isLoading?: boolean;
+  /** Thông báo lỗi thân thiện nếu gọi API thất bại */
+  error?: string | null;
+  /** Callback đóng thông báo lỗi */
+  onDismissError?: () => void;
+  /** Callback gửi lại câu hỏi bị lỗi gần nhất */
+  onRetryLast?: () => void;
   /** Callback gửi câu hỏi mới */
   onSendMessage: (message: string) => void;
   /** Callback khi người dùng bấm vào trích dẫn [file:start-end] trong câu trả lời */
   onCitationClick?: (citation: string) => void;
-  /** Danh sách gợi ý câu hỏi nhanh để kiểm thử UI tĩnh */
+  /** Danh sách gợi ý câu hỏi nhanh */
   quickPrompts?: string[];
+}
+
+function sanitizeMessageCitations(
+  rawCitations: ParsedCitation[] | undefined,
+  content: string
+): ParsedCitation[] {
+  const candidates =
+    rawCitations && rawCitations.length > 0 ? rawCitations : extractCitations(content);
+  const seen = new Set<string>();
+  const valid: ParsedCitation[] = [];
+
+  for (const item of candidates) {
+    const normalized = normalizeCitation(item);
+    if (!normalized) {
+      continue;
+    }
+    const key = formatCitation(normalized.filePath, normalized.startLine, normalized.endLine);
+    if (!seen.has(key)) {
+      seen.add(key);
+      valid.push(normalized);
+    }
+  }
+  return valid;
 }
 
 function MessageTextWithCitations({
@@ -40,7 +75,7 @@ function MessageTextWithCitations({
   projectId: string;
   onCitationClick?: (citation: string) => void;
 }) {
-  const lines = useMemo(() => text.split('\n'), [text]);
+  const lines = useMemo(() => (text || '').split(/\r?\n/), [text]);
 
   return (
     <div className="chat-bubble__text">
@@ -72,22 +107,35 @@ function MessageTextWithCitations({
 }
 
 /**
- * Component khung chat hỏi đáp mã nguồn tĩnh:
- * - Ô nhập liệu & gợi ý câu hỏi
- * - Bong bóng hội thoại user / assistant
- * - Khu vực hiển thị danh sách citation bấm được
- * - Trạng thái "Không tìm thấy" khi không có ngữ cảnh phù hợp
+ * Component khung chat hỏi đáp mã nguồn kết nối Backend API:
+ * - Ô nhập liệu & gợi ý câu hỏi (vô hiệu hóa khi đang chờ phản hồi để tránh spam)
+ * - Bong bóng hội thoại user / assistant với indicator "Đang trả lời..." và thông báo lỗi
+ * - Chuyển các trích dẫn hợp lệ [file_path:start-end] thành CitationLink gọi openCode()
+ * - Trạng thái "Không tìm thấy chức năng này trong mã nguồn dự án" khi found = false
  */
 export default function ChatBox({
   projectId,
+  projects = [],
+  onProjectChange,
   messages,
   isLoading = false,
+  error = null,
+  onDismissError,
+  onRetryLast,
   onSendMessage,
   onCitationClick,
   quickPrompts = [],
 }: ChatBoxProps) {
   const [draft, setDraft] = useState('');
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null);
+  const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = messagesEndRef.current;
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }
+  }, [messages.length, isLoading]);
 
   const submitDraft = () => {
     const trimmed = draft.trim();
@@ -111,30 +159,52 @@ export default function ChatBox({
     }
   };
 
+  const activeProject = projects.find((p) => String(p.id) === projectId);
+
   return (
     <section className="chat-box" aria-label="Khung hỏi đáp mã nguồn">
       <header className="chat-box__header">
         <div>
           <h2 className="chat-box__title">Hỏi đáp mã nguồn</h2>
-          <p className="chat-box__subtitle">
-            Dự án: <code>{projectId}</code>
-          </p>
+          <div className="chat-box__subtitle">
+            {projects.length > 0 && onProjectChange ? (
+              <label className="chat-box__project-picker">
+                <span>Dự án:</span>
+                <select
+                  value={projectId}
+                  onChange={(e) => onProjectChange(e.target.value)}
+                  disabled={isLoading}
+                  aria-label="Chọn dự án để hỏi đáp"
+                >
+                  {projects.map((proj) => (
+                    <option key={proj.id} value={String(proj.id)}>
+                      {proj.name} (#{proj.id})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <span>
+                Dự án: <code>{activeProject?.name ?? `#${projectId}`}</code>
+              </span>
+            )}
+          </div>
         </div>
-        <span className="chat-box__mode-badge">UI tĩnh (chưa nối API)</span>
+        <span className={`chat-box__mode-badge${isLoading ? ' is-loading' : ''}`}>
+          {isLoading ? 'Đang trả lời...' : 'Kết nối Backend API'}
+        </span>
       </header>
 
       <div className="chat-box__messages" role="log" aria-live="polite">
         {messages.length === 0 ? (
           <div className="chat-box__empty">
-            Chưa có tin nhắn nào. Hãy đặt câu hỏi hoặc chọn một gợi ý bên dưới.
+            Chưa có tin nhắn nào. Hãy nhập câu hỏi về mã nguồn hoặc chọn một gợi ý bên dưới.
           </div>
         ) : (
           messages.map((msg) => {
             const resolvedCitations =
               msg.role === 'assistant' && !msg.notFound
-                ? msg.citations && msg.citations.length > 0
-                  ? msg.citations
-                  : extractCitations(msg.content)
+                ? sanitizeMessageCitations(msg.citations, msg.content)
                 : [];
 
             return (
@@ -160,15 +230,10 @@ export default function ChatBox({
                   {msg.notFound ? (
                     <div className="chat-not-found" role="status">
                       <div className="chat-not-found__badge">Không tìm thấy</div>
-                      <p className="chat-not-found__message">
-                        {msg.content ||
-                          'Không tìm thấy thông tin phù hợp trong mã nguồn hoặc tài liệu hiện có.'}
-                      </p>
-                      <p className="chat-not-found__hint">
-                        Gợi ý: Thử hỏi về luồng đăng nhập (<code>loginHandler</code>), xác thực mật
-                        khẩu (<code>verifyPassword</code>) hoặc hồ sơ người dùng (
-                        <code>getUserProfile</code>).
-                      </p>
+                      <p className="chat-not-found__message">{NOT_FOUND_CHAT_MESSAGE}</p>
+                      {msg.content && msg.content.trim() !== NOT_FOUND_CHAT_MESSAGE && (
+                        <p className="chat-not-found__detail">{msg.content}</p>
+                      )}
                     </div>
                   ) : msg.role === 'assistant' ? (
                     <MessageTextWithCitations
@@ -207,13 +272,49 @@ export default function ChatBox({
         )}
 
         {isLoading && (
-          <div className="chat-message chat-message--assistant">
+          <div className="chat-message chat-message--assistant" role="status" aria-live="polite">
+            <div className="chat-message__meta">
+              <span className="chat-message__sender">Trợ lý tài liệu</span>
+            </div>
             <div className="chat-bubble chat-bubble--assistant chat-bubble--loading">
-              Đang tìm kiếm ngữ cảnh và trích dẫn...
+              <span className="chat-loading-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
+              <span>Đang trả lời...</span>
             </div>
           </div>
         )}
+        <div ref={messagesEndRef} />
       </div>
+
+      {error && (
+        <div className="chat-error-banner" role="alert">
+          <div className="chat-error-banner__text">{error}</div>
+          <div className="chat-error-banner__actions">
+            {onRetryLast && (
+              <button
+                type="button"
+                className="chat-error-banner__btn chat-error-banner__btn--retry"
+                onClick={onRetryLast}
+                disabled={isLoading}
+              >
+                Thử lại
+              </button>
+            )}
+            {onDismissError && (
+              <button
+                type="button"
+                className="chat-error-banner__btn"
+                onClick={onDismissError}
+              >
+                Đóng
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {quickPrompts.length > 0 && (
         <div className="chat-box__prompts" aria-label="Câu hỏi gợi ý">
@@ -227,6 +328,9 @@ export default function ChatBox({
                 className={`chat-prompt-chip${isSelected ? ' is-selected' : ''}`}
                 disabled={isLoading}
                 onClick={() => {
+                  if (isLoading) {
+                    return;
+                  }
                   setSelectedPrompt(prompt);
                   onSendMessage(prompt);
                 }}
@@ -254,7 +358,7 @@ export default function ChatBox({
           className="chat-box__submit"
           disabled={isLoading || !draft.trim()}
         >
-          Gửi
+          {isLoading ? 'Đang trả lời...' : 'Gửi'}
         </button>
       </form>
     </section>

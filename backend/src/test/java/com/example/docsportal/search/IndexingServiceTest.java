@@ -5,7 +5,10 @@ import com.example.docsportal.dto.DocumentDto;
 import com.example.docsportal.dto.SpecItem;
 import org.junit.jupiter.api.Test;
 
+import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -14,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class IndexingServiceTest {
 
     @Test
-    void indexingTwiceIsIdempotentAndDoesNotDuplicateChunks() {
+    void incrementalIndexingTracksNewChangedSkippedAndDeletedChunks() {
         DocumentDto doc1 = new DocumentDto(
                 "doc-auth-01",
                 "Auth",
@@ -27,10 +30,23 @@ class IndexingServiceTest {
                         new SpecItem("auth_type", "JWT Bearer")
                 )
         );
+        DocumentDto doc2 = new DocumentDto(
+                "doc-user-02",
+                "User",
+                "user.md",
+                "",
+                "",
+                List.of("node-1"),
+                List.of(
+                        new SpecItem("endpoint", "GET /api/users/me")
+                )
+        );
+
+        AtomicReference<List<DocumentDto>> currentDocs = new AtomicReference<>(List.of(doc1, doc2));
         DocumentSource source = new DocumentSource() {
             @Override
             public List<DocumentDto> loadDocuments(Long projectId, String commitSha) {
-                return List.of(doc1);
+                return currentDocs.get();
             }
 
             @Override
@@ -40,18 +56,82 @@ class IndexingServiceTest {
         };
 
         InMemoryVectorStore vectorStore = new InMemoryVectorStore();
-        FakeEmbeddingService embeddingService = new FakeEmbeddingService(64);
-        IndexingService indexingService = new IndexingService(source, new Chunker(3000), embeddingService, vectorStore);
+        AtomicInteger embedCalls = new AtomicInteger(0);
+        FakeEmbeddingService baseEmbedding = new FakeEmbeddingService(64);
+        EmbeddingService countingEmbedding = new EmbeddingService() {
+            @Override
+            public float[] embed(String text) {
+                return baseEmbedding.embed(text);
+            }
 
+            @Override
+            public List<float[]> embedBatch(List<String> texts) {
+                embedCalls.addAndGet(texts.size());
+                return baseEmbedding.embedBatch(texts);
+            }
+
+            @Override
+            public int dimension() {
+                return baseEmbedding.dimension();
+            }
+        };
+
+        IndexingService indexingService = new IndexingService(source, new Chunker(3000), countingEmbedding, vectorStore, 2);
+
+        // Lần 1: 3 chunk mới (chia làm 2 lô kích thước 2 + 1)
         IndexingService.IndexStats firstRun = indexingService.indexProject(1L, "sha-1");
-        IndexingService.IndexStats secondRun = indexingService.indexProject(1L, "sha-1");
+        assertEquals(2, firstRun.totalDocuments());
+        assertEquals(3, firstRun.totalChunks());
+        assertEquals(3, firstRun.newChunks());
+        assertEquals(0, firstRun.changedChunks());
+        assertEquals(0, firstRun.skippedChunks());
+        assertEquals(0, firstRun.deletedChunks());
+        assertEquals(3, embedCalls.get());
+        assertEquals(3, vectorStore.size());
 
-        assertEquals(2, firstRun.totalChunks());
-        assertEquals(2, secondRun.totalChunks());
-        assertEquals(2, vectorStore.size(), "Chạy lập chỉ mục 2 lần liên tiếp không được tạo chunk trùng");
+        // Lần 2 liên tiếp trên cùng dữ liệu: 0 chunk mới, 0 chunk đổi, không gọi lại embedBatch
+        IndexingService.IndexStats secondRun = indexingService.indexProject(1L, "sha-1");
+        assertEquals(3, secondRun.totalChunks());
+        assertEquals(0, secondRun.newChunks(), "Chạy lần hai liên tiếp phải có 0 chunk mới");
+        assertEquals(0, secondRun.changedChunks(), "Chạy lần hai liên tiếp phải có 0 chunk đổi");
+        assertEquals(3, secondRun.skippedChunks(), "Toàn bộ 3 chunk không đổi phải được bỏ qua");
+        assertEquals(0, secondRun.deletedChunks());
+        assertEquals(3, embedCalls.get(), "Không được gọi embed lại cho các chunk không đổi");
         assertTrue(secondRun.failedDocs().isEmpty());
 
-        DocSearchService docSearchService = new DocSearchService(embeddingService, vectorStore, source);
+        // Lần 3: Sửa văn bản đúng 1 spec của doc1 -> đúng 1 chunk đổi, 2 chunk bỏ qua
+        DocumentDto doc1Modified = new DocumentDto(
+                "doc-auth-01",
+                "Auth",
+                "auth.md",
+                "",
+                "",
+                List.of("node-1", "missing-node"),
+                List.of(
+                        new SpecItem("endpoint", "POST /api/auth/login"),
+                        new SpecItem("auth_type", "JWT Bearer RS256")
+                )
+        );
+        currentDocs.set(List.of(doc1Modified, doc2));
+        IndexingService.IndexStats thirdRun = indexingService.indexProject(1L, "sha-1");
+        assertEquals(0, thirdRun.newChunks());
+        assertEquals(1, thirdRun.changedChunks(), "Sửa 1 spec phải có đúng 1 chunk đổi");
+        assertEquals(2, thirdRun.skippedChunks());
+        assertEquals(0, thirdRun.deletedChunks());
+        assertEquals(4, embedCalls.get(), "Chỉ gọi nhúng lại đúng 1 chunk bị đổi");
+
+        // Lần 4: Xóa doc2 (có 1 chunk) -> chunk của tài liệu biến mất phải bị xóa
+        currentDocs.set(List.of(doc1Modified));
+        IndexingService.IndexStats fourthRun = indexingService.indexProject(1L, "sha-1");
+        assertEquals(1, fourthRun.totalDocuments());
+        assertEquals(2, fourthRun.totalChunks());
+        assertEquals(0, fourthRun.newChunks());
+        assertEquals(0, fourthRun.changedChunks());
+        assertEquals(2, fourthRun.skippedChunks());
+        assertEquals(1, fourthRun.deletedChunks(), "Xóa tài liệu phải xóa đúng chunk của tài liệu đó");
+        assertEquals(2, vectorStore.size());
+
+        DocSearchService docSearchService = new DocSearchService(countingEmbedding, vectorStore, source);
         List<DocSearchService.DocSearchResult> hits = docSearchService.timTrongTaiLieu(1L, "sha-1", "POST /api/auth/login", 5);
         assertEquals(2, hits.size());
         assertEquals(1, hits.get(0).nodes().size(), "Bỏ qua an toàn node không tồn tại trong code_map");
@@ -60,14 +140,15 @@ class IndexingServiceTest {
     }
 
     @Test
-    void failureInOneDocumentDoesNotAbortRemainingDocuments() {
+    void failureInOneDocumentAndEmptySpecsDoNotAbortRemainingDocumentsAndBatchRetriesTransientError() {
         DocumentDto badDoc = new DocumentDto(null, "Bad", "bad.md", "", "", List.of(), List.of(new SpecItem("k", "v")));
+        DocumentDto emptySpecDoc = new DocumentDto("doc-empty", "Empty", "empty.md", "# md", "", List.of(), List.of());
         DocumentDto goodDoc = new DocumentDto("doc-ok", "Good", "ok.md", "", "", List.of(), List.of(new SpecItem("k", "v")));
 
         DocumentSource source = new DocumentSource() {
             @Override
             public List<DocumentDto> loadDocuments(Long projectId, String commitSha) {
-                return List.of(badDoc, goodDoc);
+                return List.of(badDoc, emptySpecDoc, goodDoc);
             }
 
             @Override
@@ -76,13 +157,37 @@ class IndexingServiceTest {
             }
         };
 
+        FakeEmbeddingService delegate = new FakeEmbeddingService(64);
+        AtomicInteger attempts = new AtomicInteger(0);
+        EmbeddingService flakyOnceEmbedding = new EmbeddingService() {
+            @Override
+            public float[] embed(String text) {
+                return delegate.embed(text);
+            }
+
+            @Override
+            public List<float[]> embedBatch(List<String> texts) {
+                if (attempts.incrementAndGet() == 1) {
+                    throw new RuntimeException("Lỗi tạm thời giả lập lần 1");
+                }
+                return delegate.embedBatch(texts);
+            }
+
+            @Override
+            public int dimension() {
+                return delegate.dimension();
+            }
+        };
+
         InMemoryVectorStore vectorStore = new InMemoryVectorStore();
-        IndexingService indexingService = new IndexingService(source, new Chunker(3000), new FakeEmbeddingService(64), vectorStore);
+        IndexingService indexingService = new IndexingService(source, new Chunker(3000), flakyOnceEmbedding, vectorStore, 32);
 
         IndexingService.IndexStats stats = indexingService.indexProject(1L, "sha-1");
-        assertEquals(2, stats.totalDocuments());
-        assertEquals(1, stats.indexedDocuments());
+        assertEquals(3, stats.totalDocuments());
+        assertEquals(2, stats.indexedDocuments(), "Tài liệu rỗng specs vẫn được xử lý cảnh báo không tính là lỗi dừng");
         assertEquals(1, stats.failedDocs().size());
+        assertEquals(1, stats.newChunks());
         assertEquals(1, vectorStore.size());
+        assertEquals(2, attempts.get(), "Phải thử lại thành công khi gặp lỗi nhúng tạm thời");
     }
 }

@@ -1,6 +1,7 @@
 package com.example.docsportal.search;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,6 +36,28 @@ class InMemoryVectorStore implements VectorStore {
                     && commitSha.equals(c.commitSha())
                     && docId.equals(c.docId());
         });
+    }
+
+    @Override
+    public void deleteByChunkIds(Long projectId, String commitSha, Collection<String> chunkIds) {
+        if (chunkIds == null || chunkIds.isEmpty()) {
+            return;
+        }
+        for (String chunkId : chunkIds) {
+            store.remove(keyOf(projectId, commitSha, chunkId));
+        }
+    }
+
+    @Override
+    public List<Chunk> findAllChunks(Long projectId, String commitSha) {
+        List<Chunk> result = new ArrayList<>();
+        for (ChunkVector cv : store.values()) {
+            Chunk c = cv.chunk();
+            if (projectId.equals(c.projectId()) && commitSha.equals(c.commitSha())) {
+                result.add(c);
+            }
+        }
+        return result;
     }
 
     @Override

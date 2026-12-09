@@ -99,32 +99,6 @@ public class IngestionRepository {
         jdbcTemplate.update("DELETE FROM node_calls WHERE project_id = ?", projectId);
     }
 
-    // Thêm một dòng quan hệ gọi hàm vào bảng node_calls.
-    public void insertNodeCall(
-            Long projectId,
-            Long callerPk,
-            String callerNodeId,
-            String calleeNodeId,
-            Long calleePk,
-            String analysisStatus
-    ) {
-        String sql = """
-                INSERT INTO node_calls (
-                    project_id, caller_pk, caller_node_id, callee_node_id, callee_pk, analysis_status
-                )
-                VALUES (?, ?, ?, ?, ?, ?)
-                """;
-        jdbcTemplate.update(
-                sql,
-                projectId,
-                callerPk,
-                callerNodeId,
-                calleeNodeId,
-                calleePk,
-                analysisStatus
-        );
-    }
-
     // Thêm mới hoặc cập nhật một tài liệu trong bảng documents.
     public void upsertDocument(
             Long projectId,
@@ -240,4 +214,10 @@ public class IngestionRepository {
         );
     }
 
+    // Chèn mới hoặc cập nhật node_call khi trùng cặp caller - callee trong cùng project
+    public void upsertNodeCall(Long projectId, Long callerPk, String callerNodeId, String calleeNodeId, Long calleePk, String analysisStatus) {
+        String sql = "INSERT INTO node_calls (project_id, caller_pk, caller_node_id, callee_node_id, callee_pk, analysis_status) VALUES (?, ?, ?, ?, ?, ?) " +
+                "ON DUPLICATE KEY UPDATE caller_pk = VALUES(caller_pk), callee_pk = VALUES(callee_pk), analysis_status = VALUES(analysis_status)";
+        jdbcTemplate.update(sql, projectId, callerPk, callerNodeId, calleeNodeId, calleePk, analysisStatus);
+    }
 }

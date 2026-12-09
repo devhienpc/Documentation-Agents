@@ -61,7 +61,7 @@ public class Group21Client {
                 .body(JobResult.class);
     }
 
-    // Polling job mỗi 3-5 giây cho đến khi hoàn tất (done/completed) hoặc lỗi/timeout.
+    // Polling job mỗi 3-5 giây cho đến khi hoàn tất hoặc lỗi.
     public JobResult pollUntilDone(String jobId) throws TimeoutException, InterruptedException {
         Instant deadline = Instant.now().plus(pollTimeout);
 
