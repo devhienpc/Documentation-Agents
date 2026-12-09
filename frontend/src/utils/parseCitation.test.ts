@@ -4,6 +4,7 @@ import {
   enrichMarkdownWithSourceNodes,
   extractCitations,
   linkifyCitationsForMarkdown,
+  normalizeCitation,
   parseCitation,
   parseCitationHref,
   splitTextWithCitations,
@@ -35,13 +36,58 @@ describe('parseCitation', () => {
     });
   });
 
-  it('returns null for invalid citation format or URL', () => {
+  it('returns null for invalid citation format, missing lines, reversed ranges, or URL', () => {
     expect(parseCitation('invalid-citation')).toBeNull();
     expect(parseCitation('[https://localhost:8080-9000]')).toBeNull();
+    expect(parseCitation('[server/routes/auth.js]')).toBeNull();
+    expect(parseCitation('[server/routes/auth.js:]')).toBeNull();
+    expect(parseCitation('[server/routes/auth.js:abc-def]')).toBeNull();
+    expect(parseCitation('[server/routes/auth.js:10-abc]')).toBeNull();
+    expect(parseCitation('[server/routes/auth.js:0-10]')).toBeNull();
+    expect(parseCitation('[server/routes/auth.js:25-10]')).toBeNull();
+    expect(parseCitation('[server/routes/auth.js:10-20')).toBeNull();
+    expect(parseCitation('server/routes/auth.js:10-20]')).toBeNull();
+    expect(parseCitation('[xem file/auth.js:10-20]')).toBeNull();
+    expect(parseCitation('[../secret.js:1-5]')).toBeNull();
+  });
+
+  it('normalizes valid citation objects and rejects malformed objects', () => {
+    expect(
+      normalizeCitation({ file_path: 'server/routes/auth.js', start_line: 9, end_line: 28 })
+    ).toEqual({
+      filePath: 'server/routes/auth.js',
+      startLine: 9,
+      endLine: 28,
+    });
+    expect(normalizeCitation({ file_path: '', start_line: 1, end_line: 2 })).toBeNull();
+    expect(normalizeCitation({ file_path: 'a.js', start_line: 0, end_line: 0 })).toBeNull();
+    expect(normalizeCitation({ file_path: 'a.js', start_line: 20, end_line: 10 })).toBeNull();
   });
 });
 
 describe('splitTextWithCitations & extractCitations', () => {
+  it('keeps malformed citations as plain text safely alongside valid citations', () => {
+    const text =
+      'Lỗi [server/auth.js] hoặc [server/auth.js:0-5] hoặc [server/auth.js:20-10] và [server/auth.js:10-abc] vẫn là text, còn [server/routes/auth.js:9-28] là link.';
+    const segments = splitTextWithCitations(text);
+
+    expect(segments).toEqual([
+      {
+        type: 'text',
+        text: 'Lỗi [server/auth.js] hoặc [server/auth.js:0-5] hoặc [server/auth.js:20-10] và [server/auth.js:10-abc] vẫn là text, còn ',
+      },
+      {
+        type: 'citation',
+        raw: '[server/routes/auth.js:9-28]',
+        citation: { filePath: 'server/routes/auth.js', startLine: 9, endLine: 28 },
+      },
+      { type: 'text', text: ' là link.' },
+    ]);
+    expect(extractCitations(text)).toEqual([
+      { filePath: 'server/routes/auth.js', startLine: 9, endLine: 28 },
+    ]);
+  });
+
   it('splits mixed prose and multiple citations while ignoring markdown links', () => {
     const text =
       'Xem `loginHandler` [server/routes/auth.js:9-28] và [tài liệu](https://example.com) tại [server/services/authService.js:15-32].';

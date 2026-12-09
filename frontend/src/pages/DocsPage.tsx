@@ -78,6 +78,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     (initialData ?? EMPTY_JOB_RESULT).documents[0]?.doc_id ?? ''
   );
   const [activeCodeTarget, setActiveCodeTarget] = useState<ActiveCodeTarget | null>(null);
+  const [codeScrollKey, setCodeScrollKey] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [sidebarQuery, setSidebarQuery] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -211,6 +212,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
         startLine: start_line,
         endLine: end_line,
       });
+      setCodeScrollKey((prev) => prev + 1);
       openCode?.(file_path, start_line, end_line);
     },
     [openCode]
@@ -588,6 +590,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                     baseLine={loadedCode.baseLine}
                     isLoading={loadedCode.isLoading}
                     error={loadedCode.error}
+                    scrollKey={codeScrollKey}
                     onClose={() => setActiveCodeTarget(null)}
                   />
                 </div>
