@@ -1,7 +1,7 @@
 package com.example.docsportal.ai;
 
 /**
- * Interface trừu tượng cho việc gọi LLM (hỏi đáp tài liệu và tool calling).
+ * Interface trừu tượng cho việc gọi LLM (hỏi đáp tài liệu).
  */
 public interface LLMClient {
 
@@ -13,4 +13,11 @@ public interface LLMClient {
      * @return nội dung phản hồi từ LLM
      */
     String chat(String systemPrompt, String userMessage);
+
+    /**
+     * Tên model đang cấu hình để ghi nhận vào báo cáo đánh giá.
+     */
+    default String modelName() {
+        return "unknown";
+    }
 }

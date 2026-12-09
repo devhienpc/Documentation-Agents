@@ -27,9 +27,14 @@ public class GeminiLLMClient implements LLMClient {
         this.objectMapper = objectMapper;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
         this.model = model;
-        this.restClient = RestClient.builder()
+      this.restClient = RestClient.builder()
                 .baseUrl("https://generativelanguage.googleapis.com/v1beta")
                 .build();
+    }
+
+    @Override
+    public String modelName() {
+        return model;
     }
 
     @Override
