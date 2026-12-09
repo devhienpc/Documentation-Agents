@@ -17,9 +17,22 @@ export type TextSegment =
   | { type: 'citation'; raw: string; citation: ParsedCitation };
 
 const CITE_HREF_PREFIX = '#cite:';
-const INLINE_CITATION_REGEX = /\[([^\]\r\n:][^\]\r\n]*?):(\d+)(?:-(\d+))?\](?!\()/g;
+const INLINE_CITATION_REGEX = /\[([^\[\]\r\n:\s][^\[\]\r\n\s]*?):(\d+)(?:-(\d+))?\](?!\()/g;
 const FENCED_CODE_BLOCK_REGEX = /(```[\s\S]*?```)/g;
-const INLINE_CODE_OR_LINK_REGEX = /(`[^`\r\n]+`|\[[^\]\r\n]+?\]\([^)\r\n]*?\)|\[[^\]\r\n]+?:\d+(?:-\d+)?\])/g;
+const INLINE_CODE_OR_LINK_REGEX = /(`[^`\r\n]+`|\[[^\]\r\n]+?\]\([^)\r\n]*?\)|\[[^\[\]\r\n\s]+?:\d+(?:-\d+)?\])/g;
+
+function isValidFilePath(filePath: string): boolean {
+  if (!filePath || /\s/.test(filePath)) {
+    return false;
+  }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(filePath)) {
+    return false;
+  }
+  if (filePath.includes('[') || filePath.includes(']') || filePath.includes('..')) {
+    return false;
+  }
+  return true;
+}
 
 function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -57,7 +70,13 @@ export function parseCitationHref(href?: string): ParsedCitation | null {
     const filePath = decodeURIComponent(match[1]);
     const startLine = Number.parseInt(match[2], 10);
     const endLine = Number.parseInt(match[3], 10);
-    if (!filePath || Number.isNaN(startLine) || Number.isNaN(endLine)) {
+    if (
+      !isValidFilePath(filePath) ||
+      !Number.isSafeInteger(startLine) ||
+      !Number.isSafeInteger(endLine) ||
+      startLine < 1 ||
+      endLine < startLine
+    ) {
       return null;
     }
     return { filePath, startLine, endLine };
@@ -68,11 +87,22 @@ export function parseCitationHref(href?: string): ParsedCitation | null {
 
 /**
  * Parse chuỗi trích dẫn dạng `[server/routes/auth.js:9-11]` thành `{ filePath, startLine, endLine }`.
- * Hỗ trợ có hoặc không có ngoặc vuông bao quanh, hoặc 1 dòng `[file:10]`.
+ * Hỗ trợ có hoặc không có ngoặc vuông đối xứng bao quanh, hoặc 1 dòng `[file:10]`.
+ * Chuỗi thiếu số dòng, số dòng < 1, endLine < startLine hoặc sai cú pháp đều trả về `null`.
  */
 export function parseCitation(raw: string): ParsedCitation | null {
+  if (typeof raw !== 'string') {
+    return null;
+  }
+
   const trimmed = raw.trim();
-  const match = /^\[?([^:\]]+):(\d+)(?:-(\d+))?\]?$/.exec(trimmed);
+  const hasOpen = trimmed.startsWith('[');
+  const hasClose = trimmed.endsWith(']');
+  if (hasOpen !== hasClose) {
+    return null;
+  }
+
+  const match = /^\[?([^\[\]:\s]+):(\d+)(?:-(\d+))?\]?$/.exec(trimmed);
   if (!match) {
     return null;
   }
@@ -82,10 +112,53 @@ export function parseCitation(raw: string): ParsedCitation | null {
   const endLine = match[3] ? Number.parseInt(match[3], 10) : startLine;
 
   if (
-    !filePath ||
-    /^https?:\/\//i.test(filePath) ||
-    Number.isNaN(startLine) ||
-    Number.isNaN(endLine)
+    !isValidFilePath(filePath) ||
+    !Number.isSafeInteger(startLine) ||
+    !Number.isSafeInteger(endLine) ||
+    startLine < 1 ||
+    endLine < startLine
+  ) {
+    return null;
+  }
+
+  return { filePath, startLine, endLine };
+}
+
+/**
+ * Chuẩn hóa và kiểm tra đối tượng citation bất kỳ (ví dụ từ mảng `citations` của Backend API).
+ * Trả về `null` nếu thiếu filePath hoặc số dòng không hợp lệ.
+ */
+export function normalizeCitation(input: unknown): ParsedCitation | null {
+  if (typeof input === 'string') {
+    return parseCitation(input);
+  }
+  if (!input || typeof input !== 'object') {
+    return null;
+  }
+
+  const record = input as Record<string, unknown>;
+  const rawPath = record.filePath ?? record.file_path;
+  const rawStart = record.startLine ?? record.start_line;
+  const rawEnd = record.endLine ?? record.end_line;
+
+  if (typeof rawPath !== 'string') {
+    return null;
+  }
+  const filePath = rawPath.trim();
+  const startLine = typeof rawStart === 'number' ? rawStart : Number(rawStart);
+  const endLine =
+    rawEnd === undefined || rawEnd === null
+      ? startLine
+      : typeof rawEnd === 'number'
+        ? rawEnd
+        : Number(rawEnd);
+
+  if (
+    !isValidFilePath(filePath) ||
+    !Number.isSafeInteger(startLine) ||
+    !Number.isSafeInteger(endLine) ||
+    startLine < 1 ||
+    endLine < startLine
   ) {
     return null;
   }
