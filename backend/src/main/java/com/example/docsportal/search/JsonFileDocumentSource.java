@@ -12,12 +12,14 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * Bản cài đặt {@link DocumentSource} đọc trực tiếp từ file JSON mẫu (mặc định mock-2.1/result_1.json).
+ * Được giữ lại khi cấu hình {@code search.source=json} để phục vụ kiểm thử và đối chiếu chéo.
  */
 @Component
-@ConditionalOnProperty(name = "search.source", havingValue = "json", matchIfMissing = true)
+@ConditionalOnProperty(name = "search.source", havingValue = "json")
 public class JsonFileDocumentSource implements DocumentSource {
 
     private final ObjectMapper objectMapper;
@@ -41,6 +43,15 @@ public class JsonFileDocumentSource implements DocumentSource {
     public List<CodeMapNode> loadNodes(Long projectId, String commitSha) {
         JobResult result = readJobResult();
         return result.codeMap() != null ? result.codeMap() : List.of();
+    }
+
+    @Override
+    public Optional<String> resolveLatestCommitSha(Long projectId) {
+        JobResult result = readJobResult();
+        if (result.commitSha() != null && !result.commitSha().isBlank()) {
+            return Optional.of(result.commitSha().trim());
+        }
+        return Optional.empty();
     }
 
     private JobResult readJobResult() {

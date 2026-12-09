@@ -50,8 +50,10 @@ app:
 
 # Cấu hình module lập chỉ mục và tìm kiếm
 search:
-  source: ${SEARCH_SOURCE:json}
+  source: ${SEARCH_SOURCE:db}
   sample-json: ${SEARCH_SAMPLE_JSON:mock-2.1/result_1.json}
+  index:
+    batch-size: ${SEARCH_INDEX_BATCH_SIZE:32}
   chunk:
     max-chars: ${SEARCH_CHUNK_MAX_CHARS:3000}
   qdrant:

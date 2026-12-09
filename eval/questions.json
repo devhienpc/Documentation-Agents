@@ -4,7 +4,8 @@
     "type": "single_file",
     "note": "MẪU - Thay bằng bộ câu hỏi thật khi có dữ liệu đầy đủ từ Nhóm 2.1",
     "question": "Endpoint đăng nhập của hệ thống là gì?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["endpoint"]
   },
   {
@@ -12,7 +13,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "Hệ thống sử dụng cơ chế xác thực loại nào cho API?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["auth_type"]
   },
   {
@@ -20,7 +22,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "API POST /api/auth/login nằm ở tài liệu nào?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["endpoint"]
   },
   {
@@ -28,7 +31,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "Endpoint lấy thông tin hồ sơ người dùng hiện tại là gì?",
-    "expected_doc_id": "doc-user-02",
+    "expected_doc_ids": ["doc-user-02"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["endpoint"]
   },
   {
@@ -36,7 +40,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "Giới hạn tần suất gọi API hồ sơ người dùng (rate limit) là bao nhiêu?",
-    "expected_doc_id": "doc-user-02",
+    "expected_doc_ids": ["doc-user-02"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["rate_limit"]
   },
   {
@@ -44,7 +49,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "Authentication dùng JWT Bearer hay session cookie?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["auth_type"]
   },
   {
@@ -52,7 +58,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "Route GET /api/users/me trả về thông tin gì?",
-    "expected_doc_id": "doc-user-02",
+    "expected_doc_ids": ["doc-user-02"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["endpoint"]
   },
   {
@@ -60,7 +67,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "API /api/users/me cho phép tối đa bao nhiêu request mỗi phút?",
-    "expected_doc_id": "doc-user-02",
+    "expected_doc_ids": ["doc-user-02"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["rate_limit"]
   },
   {
@@ -68,7 +76,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "Phương thức HTTP của endpoint /api/auth/login là POST hay GET?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["endpoint"]
   },
   {
@@ -76,7 +85,8 @@
     "type": "single_file",
     "note": "MẪU",
     "question": "Tài liệu xác thực người dùng định nghĩa auth_type nào?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["auth_type"]
   },
   {
@@ -84,7 +94,8 @@
     "type": "multi_file",
     "note": "MẪU",
     "question": "Sau khi login thành công lấy JWT Bearer token thì gọi endpoint nào để xem profile?",
-    "expected_doc_id": "doc-user-02",
+    "expected_doc_ids": ["doc-user-02"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["endpoint"]
   },
   {
@@ -92,7 +103,8 @@
     "type": "multi_file",
     "note": "MẪU",
     "question": "Luồng xác thực JWT Bearer bắt đầu từ endpoint đăng nhập nào?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["auth_type", "endpoint"]
   },
   {
@@ -100,7 +112,8 @@
     "type": "multi_file",
     "note": "MẪU",
     "question": "API GET /api/users/me có bị giới hạn số request mỗi phút không?",
-    "expected_doc_id": "doc-user-02",
+    "expected_doc_ids": ["doc-user-02"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["rate_limit"]
   },
   {
@@ -108,7 +121,8 @@
     "type": "multi_file",
     "note": "MẪU",
     "question": "Để gọi /api/users/me cần loại token xác thực gì từ hệ thống auth?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["auth_type"]
   },
   {
@@ -116,7 +130,8 @@
     "type": "multi_file",
     "note": "MẪU",
     "question": "Hệ thống có những endpoint nào cho auth login và user profile?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["endpoint"]
   },
   {
@@ -124,7 +139,8 @@
     "type": "multi_file",
     "note": "MẪU",
     "question": "Bearer token cấp ở /api/auth/login dùng để xác thực cho API hồ sơ nào?",
-    "expected_doc_id": "doc-user-02",
+    "expected_doc_ids": ["doc-user-02"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["endpoint"]
   },
   {
@@ -132,7 +148,8 @@
     "type": "multi_file",
     "note": "MẪU",
     "question": "Khi người dùng đã có JWT Bearer từ login thì rate_limit của /api/users/me là bao nhiêu?",
-    "expected_doc_id": "doc-user-02",
+    "expected_doc_ids": ["doc-user-02"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["rate_limit"]
   },
   {
@@ -140,49 +157,71 @@
     "type": "multi_file",
     "note": "MẪU",
     "question": "Cơ chế auth_type của API đăng nhập trước khi truy cập GET /api/users/me là gì?",
-    "expected_doc_id": "doc-auth-01",
+    "expected_doc_ids": ["doc-auth-01"],
+    "expected_node_ids": [],
     "expected_spec_key_contains": ["auth_type"]
   },
   {
     "id": "q19",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
-    "question": "Cổng thanh toán VNPay và Stripe được cấu hình ở file nào?"
+    "question": "Cổng thanh toán VNPay và Stripe được cấu hình ở file nào?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
   },
   {
     "id": "q20",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
-    "question": "Hệ thống xử lý WebSocket realtime notification như thế nào?"
+    "question": "Hệ thống xử lý WebSocket realtime notification như thế nào?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
   },
   {
     "id": "q21",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
-    "question": "Schema GraphQL cho bảng hóa đơn nằm ở đâu?"
+    "question": "Schema GraphQL cho bảng hóa đơn nằm ở đâu?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
   },
   {
     "id": "q22",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
-    "question": "Luồng gửi email OTP xác nhận quên mật khẩu dùng SMTP server nào?"
+    "question": "Luồng gửi email OTP xác nhận quên mật khẩu dùng SMTP server nào?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
   },
   {
     "id": "q23",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
-    "question": "Cấu hình đăng nhập OAuth2 bằng Google và GitHub ở đâu?"
+    "question": "Cấu hình đăng nhập OAuth2 bằng Google và GitHub ở đâu?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
   },
   {
     "id": "q24",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
-    "question": "Hệ thống lưu trữ file upload lên Amazon S3 bucket nào?"
+    "question": "Hệ thống lưu trữ file upload lên Amazon S3 bucket nào?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
   },
   {
     "id": "q25",
     "type": "trap",
     "note": "CÂU BẪY - Tính năng không tồn tại trong result_1.json",
-    "question": "Cronjob đồng bộ dữ liệu sang Elasticsearch chạy lúc mấy giờ?"
+    "question": "Cronjob đồng bộ dữ liệu sang Elasticsearch chạy lúc mấy giờ?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
   }
 ]

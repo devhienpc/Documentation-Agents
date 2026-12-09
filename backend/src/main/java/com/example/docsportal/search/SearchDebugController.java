@@ -1,6 +1,5 @@
 package com.example.docsportal.search;
 
-import com.example.docsportal.dto.CodeMapNode;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -10,66 +9,95 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
 /**
- * CONTROLLER TẠM ĐỂ KIỂM THỬ module lập chỉ mục và tìm kiếm (tuần 1).
- * TODO: Chuyển hoặc hợp nhất vào REST API chính thức ở package api khi tích hợp frontend.
+ * Controller kiểm thử module lập chỉ mục và tìm kiếm (gọi qua {@link IndexingService} và {@link SearchFacade}).
  */
 @RestController
 @RequestMapping("/api/projects/{projectId}")
 public class SearchDebugController {
 
-    private static final String DEFAULT_COMMIT_SHA = "a1b2c3d4e5f678901234567890abcdef12345678";
-
     private final IndexingService indexingService;
-    private final DocSearchService docSearchService;
-    private final NodeSearchService nodeSearchService;
+    private final SearchFacade searchFacade;
+    private final DocumentSource documentSource;
 
     public SearchDebugController(
             IndexingService indexingService,
-            DocSearchService docSearchService,
-            NodeSearchService nodeSearchService
+            SearchFacade searchFacade,
+            DocumentSource documentSource
     ) {
         this.indexingService = indexingService;
-        this.docSearchService = docSearchService;
-        this.nodeSearchService = nodeSearchService;
+        this.searchFacade = searchFacade;
+        this.documentSource = documentSource;
     }
 
     @PostMapping("/index")
     public IndexingService.IndexStats indexProject(
             @PathVariable Long projectId,
-            @RequestParam(defaultValue = DEFAULT_COMMIT_SHA) String commitSha
+            @RequestParam(required = false) String commitSha
     ) {
-        return indexingService.indexProject(projectId, commitSha);
+        String resolvedSha = resolveCommitSha(projectId, commitSha);
+        return indexingService.indexProject(projectId, resolvedSha);
     }
 
     @GetMapping("/search/docs")
-    public List<DocSearchService.DocSearchResult> searchDocs(
+    public List<DocHit> searchDocs(
             @PathVariable Long projectId,
-            @RequestParam(defaultValue = DEFAULT_COMMIT_SHA) String commitSha,
-            @RequestParam("q") String query,
+            @RequestParam(required = false) String commitSha,
+            @RequestParam(value = "q", required = false) String query,
             @RequestParam(defaultValue = "5") int k
     ) {
-        return docSearchService.timTrongTaiLieu(projectId, commitSha, query, k);
+        if (query == null || query.isBlank()) {
+            throw new IllegalArgumentException("Tham số câu hỏi q không được để trống");
+        }
+        String resolvedSha = resolveCommitSha(projectId, commitSha);
+        return searchFacade.searchDocs(projectId, resolvedSha, query, k);
     }
 
     @GetMapping("/search/nodes")
-    public Map<String, Object> searchNodes(
+    public List<NodeHit> searchNodes(
             @PathVariable Long projectId,
-            @RequestParam(defaultValue = DEFAULT_COMMIT_SHA) String commitSha,
-            @RequestParam("q") String query,
+            @RequestParam(required = false) String commitSha,
+            @RequestParam(value = "q", required = false) String query,
             @RequestParam(required = false) String filePath,
             @RequestParam(defaultValue = "10") int limit
     ) {
-        List<CodeMapNode> nodes = nodeSearchService.findNodes(projectId, commitSha, query, filePath, limit);
-        List<NodeSearchService.FileMatch> files = nodeSearchService.findFiles(projectId, commitSha, query, limit);
-        return Map.of(
-                "query", query,
-                "nodes", nodes,
-                "files", files
-        );
+        if (query == null || query.isBlank()) {
+            throw new IllegalArgumentException("Tham số truy vấn q không được để trống");
+        }
+        String resolvedSha = resolveCommitSha(projectId, commitSha);
+        int safeLimit = limit > 0 ? limit : 10;
+
+        List<NodeHit> byName = searchFacade.findNodes(projectId, resolvedSha, query, filePath, safeLimit);
+        if (filePath != null && !filePath.isBlank()) {
+            return byName;
+        }
+
+        List<NodeHit> byFile = searchFacade.findNodesByFile(projectId, resolvedSha, query, safeLimit);
+        Map<String, NodeHit> merged = new LinkedHashMap<>();
+        for (NodeHit hit : byName) {
+            merged.putIfAbsent(hit.node().nodeId(), hit);
+        }
+        for (NodeHit hit : byFile) {
+            if (merged.size() >= safeLimit) {
+                break;
+            }
+            merged.putIfAbsent(hit.node().nodeId(), hit);
+        }
+        return new ArrayList<>(merged.values()).stream().limit(safeLimit).toList();
+    }
+
+    private String resolveCommitSha(Long projectId, String commitSha) {
+        if (commitSha != null && !commitSha.isBlank()) {
+            return commitSha.trim();
+        }
+        return documentSource.resolveLatestCommitSha(projectId)
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Thiếu tham số commitSha và không tìm thấy latest_commit_sha cho projectId=" + projectId));
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

@@ -67,6 +67,12 @@
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- H2 chế độ MySQL cho unit test đối chiếu offline (version quản lý bởi Spring Boot parent 3.4.1) -->
+        <dependency>
+            <groupId>com.h2database</groupId>
+            <artifactId>h2</artifactId>
+            <scope>test</scope>
+        </dependency>
 
         <!-- TODO: Nhóm tự chọn và thêm thư viện AI / Qdrant client sau -->
     </dependencies>
