@@ -5,9 +5,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
 
-/**
- * DTO đại diện cho kết quả trả về từ API GET /api/v1/docs/jobs/{id} của Nhóm 2.1.
- */
+// DTO đại diện cho kết quả trả về từ API GET /api/v1/docs/jobs/{id} của Nhóm 2.1.
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record JobResult(
         @JsonProperty("job_id") String jobId,
@@ -16,4 +14,8 @@ public record JobResult(
         @JsonProperty("code_map") List<CodeMapNode> codeMap,
         @JsonProperty("documents") List<DocumentDto> documents
 ) {
+    public JobResult {
+        codeMap = codeMap == null ? List.of() : codeMap;
+        documents = documents == null ? List.of() : documents;
+    }
 }

@@ -7,7 +7,7 @@ import {
   type DocumentSpecs,
   type OpenCodeFn,
 } from '../types/docs';
-import { parseCitation } from '../utils/parseCitation';
+import { splitTextWithCitations } from '../utils/parseCitation';
 
 export interface MarkdownViewProps {
   /** Nội dung Markdown của tài liệu */
@@ -26,8 +26,6 @@ export interface MarkdownViewProps {
   hideSpecs?: boolean;
 }
 
-const CITATION_REGEX = /(\[[^\]\s:]+:\d+-\d+\])/g;
-
 function renderWithCitations(
   children: ReactNode,
   openCode?: OpenCodeFn,
@@ -38,28 +36,26 @@ function renderWithCitations(
       return child;
     }
 
-    const parts = child.split(CITATION_REGEX);
-    if (parts.length === 1) {
+    const segments = splitTextWithCitations(child);
+    if (segments.length === 0 || (segments.length === 1 && segments[0].type === 'text')) {
       return child;
     }
 
     return (
       <Fragment key={idx}>
-        {parts.map((part, partIdx) => {
-          const parsed = part.startsWith('[') && part.endsWith(']')
-            ? parseCitation(part)
-            : null;
-          if (!parsed) {
-            return <Fragment key={partIdx}>{part}</Fragment>;
+        {segments.map((segment, segIdx) => {
+          if (segment.type !== 'citation') {
+            return <Fragment key={segIdx}>{segment.text}</Fragment>;
           }
 
+          const parsed = segment.citation;
           return (
             <button
-              key={partIdx}
+              key={segIdx}
               type="button"
               className="citation-chip"
               onClick={() => {
-                onCitationClick?.(part);
+                onCitationClick?.(segment.raw);
                 openCode?.(parsed.filePath, parsed.startLine, parsed.endLine);
               }}
               title={`Xem code: ${parsed.filePath} (dòng ${parsed.startLine}-${parsed.endLine})`}

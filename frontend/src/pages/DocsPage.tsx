@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { fetchCodeSnippet } from '../api/codeApi';
@@ -81,6 +81,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     (initialData ?? EMPTY_JOB_RESULT).documents[0]?.doc_id ?? ''
   );
   const [activeCodeTarget, setActiveCodeTarget] = useState<ActiveCodeTarget | null>(null);
+  const [codeScrollKey, setCodeScrollKey] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [sidebarQuery, setSidebarQuery] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -237,10 +238,13 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
    */
   const handleOpenCode: OpenCodeFn = useCallback(
     (file_path: string, start_line: number, end_line: number) => {
-      setActiveCodeTarget({
-        filePath: file_path,
-        startLine: start_line,
-        endLine: end_line,
+      startTransition(() => {
+        setActiveCodeTarget({
+          filePath: file_path,
+          startLine: start_line,
+          endLine: end_line,
+        });
+        setCodeScrollKey((prev) => prev + 1);
       });
       openCode?.(file_path, start_line, end_line);
     },
@@ -720,6 +724,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                     baseLine={loadedCode.baseLine}
                     isLoading={loadedCode.isLoading}
                     error={loadedCode.error}
+                    scrollKey={codeScrollKey}
                     onClose={() => setActiveCodeTarget(null)}
                   />
                 </div>
