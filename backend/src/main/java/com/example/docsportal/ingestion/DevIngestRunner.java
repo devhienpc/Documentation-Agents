@@ -8,7 +8,7 @@ import org.springframework.context.annotation.Configuration;
 @Configuration
 public class DevIngestRunner {
 
-    @Bean
+    //@Bean
     CommandLineRunner runMockIngest(AnalysisJobService analysisJobService) {
         return args -> {
             Long projectId = analysisJobService.runAndIngest(

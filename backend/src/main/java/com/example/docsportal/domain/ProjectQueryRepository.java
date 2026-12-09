@@ -185,4 +185,39 @@ public class ProjectQueryRepository {
                 rs.getString("analysis_status")
         );
     }
+
+    public String findLatestCommitShaByProjectId(long projectId) {
+        String sql = "SELECT latest_commit_sha FROM projects WHERE id = ?";
+        List<String> rows = jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> rs.getString("latest_commit_sha"),
+                projectId
+        );
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    public Optional<ProjectRow> findProjectById(long projectId) {
+        String sql = """
+            SELECT id, name, repo_url,
+                   latest_commit_sha, last_job_id, status
+            FROM projects
+            WHERE id = ?
+            LIMIT 1
+            """;
+
+        var rows = jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new ProjectRow(
+                        rs.getLong("id"),
+                        rs.getString("name"),
+                        rs.getString("repo_url"),
+                        rs.getString("latest_commit_sha"),
+                        rs.getString("last_job_id"),
+                        rs.getString("status")
+                ),
+                projectId
+        );
+
+        return rows.stream().findFirst();
+    }
 }

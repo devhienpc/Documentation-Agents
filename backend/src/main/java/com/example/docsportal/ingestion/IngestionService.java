@@ -51,6 +51,8 @@ public class IngestionService {
         replaceAndInsertNodeCalls(projectId, result.codeMap(), nodeIdToPk);
         upsertDocumentsAndSpecs(projectId, result.documents());
 
+        saveDriftSnapshots(projectId, result);
+
         return projectId;
     }
 
@@ -157,4 +159,67 @@ public class IngestionService {
             throw new IllegalStateException("Không thể serialize source_node_ids sang JSON", e);
         }
     }
+
+    private void saveDriftSnapshots(
+            Long projectId,
+            JobResult result
+    ) {
+        String commitSha = result.commitSha();
+
+        if (commitSha == null || commitSha.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Không thể lưu snapshot khi thiếu commit_sha"
+            );
+        }
+
+        ingestionRepository.deleteDriftSnapshots(
+                projectId, commitSha
+        );
+
+        for (CodeMapNode node : result.codeMap()) {
+            if (node.nodeId() == null || node.nodeId().isBlank()) {
+                continue;
+            }
+
+            int startLine = node.startLine() != null
+                    ? node.startLine() : 0;
+
+            int endLine = node.endLine() != null
+                    ? node.endLine() : 0;
+
+            ingestionRepository.insertCodeMapSnapshot(
+                    projectId,
+                    commitSha,
+                    node.nodeId(),
+                    node.name(),
+                    node.filePath(),
+                    startLine,
+                    endLine
+            );
+        }
+
+        for (DocumentDto doc : result.documents()) {
+            if (doc.docId() == null || doc.docId().isBlank()) {
+                continue;
+            }
+
+            if (doc.sourceNodeIds() == null) {
+                continue;
+            }
+
+            for (String nodeId : doc.sourceNodeIds()) {
+                if (nodeId == null || nodeId.isBlank()) {
+                    continue;
+                }
+
+                ingestionRepository.insertDocSourceNode(
+                        projectId,
+                        commitSha,
+                        doc.docId(),
+                        nodeId
+                );
+            }
+        }
+    }
+
 }

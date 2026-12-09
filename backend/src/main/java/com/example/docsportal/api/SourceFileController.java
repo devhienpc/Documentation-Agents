@@ -44,19 +44,25 @@ public class SourceFileController {
                         "File not found: " + normalizedPath
                 ));
 
+
         String rawContent = file.content() == null ? "" : file.content();
-        String[] allLines = rawContent.split("\n", -1);
-        int totalLines = file.totalLines() > 0 ? file.totalLines() : allLines.length;
+
+        List<String> allLines = rawContent.lines().toList();
+        int totalLines = allLines.size();
 
         int safeStart = Math.max(1, start);
         int requestedEnd = (end == null) ? totalLines : end;
         int safeEnd = Math.min(totalLines, requestedEnd);
 
         List<FileSliceResponse.CodeLine> slice = new ArrayList<>();
+
         if (safeStart <= safeEnd && totalLines > 0) {
             for (int lineNum = safeStart; lineNum <= safeEnd; lineNum++) {
-                String lineText = (lineNum - 1 < allLines.length) ? allLines[lineNum - 1] : "";
-                slice.add(new FileSliceResponse.CodeLine(lineNum, lineText));
+                String lineText = allLines.get(lineNum - 1);
+
+                slice.add(
+                        new FileSliceResponse.CodeLine(lineNum, lineText)
+                );
             }
         }
 

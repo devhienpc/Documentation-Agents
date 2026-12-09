@@ -1,0 +1,318 @@
+package com.example.docsportal.code;
+
+import com.example.docsportal.code.GitDiffParser.FileDiff;
+import com.example.docsportal.code.GitDiffParser.LineRange;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+
+@Service
+public class DriftAnalysisService {
+
+    private static final Logger log = LoggerFactory.getLogger(DriftAnalysisService.class);
+    private static final long GIT_TIMEOUT_SECONDS = 120;
+    private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
+
+    private final JdbcTemplate jdbcTemplate;
+    private final ObjectMapper objectMapper;
+    private final Path cacheBaseDir;
+
+    public DriftAnalysisService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            @Value("${code.cache-dir:./cache/repos}") String cacheDir
+    ) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.objectMapper = objectMapper;
+        this.cacheBaseDir = Path.of(cacheDir);
+    }
+
+    public record AffectedNodeInfo(
+            long id,
+            String nodeId,
+            String name,
+            String filePath,
+            int startLine,
+            int endLine,
+            String reason
+    ) {}
+
+    public record DriftResult(
+            long projectId,
+            String baseCommitSha,
+            String headCommitSha,
+            List<AffectedNodeInfo> affectedNodes,
+            List<String> affectedDocIds
+    ) {}
+
+    private record CodeMapNodeRow(
+            long id,
+            String nodeId,
+            String name,
+            String filePath,
+            int startLine,
+            int endLine
+    ) {}
+
+    private record DocumentNodeRef(
+            String docId,
+            String sourceNodeIdsJson
+    ) {}
+
+    public DriftResult analyzeDrift(long projectId, String repoUrl, String baseCommitSha, String headCommitSha) {
+        validateBaseSnapshot(projectId, baseCommitSha);
+
+        String diffOutput = runGitDiffU0(
+                repoUrl, baseCommitSha, headCommitSha
+        );
+
+        Map<String, FileDiff> fileDiffs =
+                GitDiffParser.parseUnifiedDiff(diffOutput);
+
+        List<CodeMapNodeRow> nodes =
+                findCodeMapNodesByCommit(projectId, baseCommitSha);
+        Set<String> affectedNodeIdSet = new LinkedHashSet<>();
+        List<AffectedNodeInfo> affectedNodes = new ArrayList<>();
+
+        for (CodeMapNodeRow node : nodes) {
+            String normalizedNodePath = normalizePath(node.filePath());
+            FileDiff diff = fileDiffs.get(normalizedNodePath);
+            if (diff == null|| diff.added()) {
+                continue;
+            }
+
+            if (diff.deleted() || diff.renamed()) {
+                affectedNodeIdSet.add(node.nodeId());
+                affectedNodes.add(new AffectedNodeInfo(
+                        node.id(),
+                        node.nodeId(),
+                        node.name(),
+                        node.filePath(),
+                        node.startLine(),
+                        node.endLine(),
+                        diff.deleted() ? "FILE_DELETED" : "FILE_RENAMED"
+                ));
+                continue;
+            }
+
+            for (LineRange range : diff.oldLineRanges()) {
+                if (range.overlaps(node.startLine(), node.endLine())) {
+                    affectedNodeIdSet.add(node.nodeId());
+                    affectedNodes.add(new AffectedNodeInfo(
+                            node.id(),
+                            node.nodeId(),
+                            node.name(),
+                            node.filePath(),
+                            node.startLine(),
+                            node.endLine(),
+                            "LINE_OVERLAP[" + range.startLine() + "-" + range.endLine() + "]"
+                    ));
+                    break;
+                }
+            }
+        }
+
+        List<String> affectedDocIds = findAffectedDocIds(
+                projectId,
+                baseCommitSha,
+                affectedNodeIdSet
+        );
+        log.info(
+                "Drift analysis | projectId={} | base={} | head={} | affectedNodes={} | affectedDocs={}",
+                projectId, baseCommitSha, headCommitSha, affectedNodes.size(), affectedDocIds.size()
+        );
+
+        return new DriftResult(
+                projectId,
+                baseCommitSha,
+                headCommitSha,
+                List.copyOf(affectedNodes),
+                affectedDocIds
+        );
+    }
+
+    private String runGitDiffU0(String repoUrl, String baseCommitSha, String headCommitSha) {
+        Path tempRepoDir = null;
+        try {
+            Files.createDirectories(cacheBaseDir);
+            tempRepoDir = Files.createTempDirectory(cacheBaseDir, "diff-");
+
+            // Clone đầy đủ lịch sử cần thiết để so sánh 2 commit
+            runCommand(List.of("git", "clone", repoUrl, tempRepoDir.toString()));
+            return runCommandWithOutput(List.of(
+                    "git", "-C", tempRepoDir.toString(),
+                    "diff", "-U0", "-M",
+                    baseCommitSha, headCommitSha, "--"
+            ));
+        } catch (IOException | InterruptedException ex) {
+            if (ex instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new IllegalStateException(
+                    "Lỗi chạy git diff -U0 giữa " + baseCommitSha + " và " + headCommitSha,
+                    ex
+            );
+        } finally {
+            SourceFileProcessor.deleteTempDirQuietly(tempRepoDir);
+        }
+    }
+
+
+    private List<CodeMapNodeRow> findCodeMapNodesByCommit(
+            long projectId,
+            String commitSha
+    ) {
+        String sql = """
+            SELECT id, node_id, name, file_path,
+                   start_line, end_line
+            FROM code_map_node_snapshots
+            WHERE project_id = ?
+              AND commit_sha = ?
+            ORDER BY id ASC
+            """;
+
+        return jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new CodeMapNodeRow(
+                        rs.getLong("id"),
+                        rs.getString("node_id"),
+                        rs.getString("name"),
+                        rs.getString("file_path"),
+                        rs.getInt("start_line"),
+                        rs.getInt("end_line")
+                ),
+                projectId,
+                commitSha
+        );
+    }
+
+
+    private List<String> findAffectedDocIds(
+            long projectId,
+            String commitSha,
+            Set<String> affectedNodeIds
+    ) {
+        if (affectedNodeIds.isEmpty()) {
+            return List.of();
+        }
+
+        String sql = """
+            SELECT DISTINCT doc_id
+            FROM doc_source_nodes
+            WHERE project_id = ?
+              AND commit_sha = ?
+              AND node_id = ?
+            ORDER BY doc_id ASC
+            """;
+
+        Set<String> result = new LinkedHashSet<>();
+
+        for (String nodeId : affectedNodeIds) {
+            List<String> docIds = jdbcTemplate.query(
+                    sql,
+                    (rs, rowNum) -> rs.getString("doc_id"),
+                    projectId,
+                    commitSha,
+                    nodeId
+            );
+
+            result.addAll(docIds);
+        }
+
+        return List.copyOf(result);
+    }
+
+    private List<String> parseNodeIdsJson(String json) {
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            List<String> parsed = objectMapper.readValue(json, STRING_LIST_TYPE);
+            return parsed == null ? List.of() : parsed;
+        } catch (Exception ex) {
+            log.warn("Không parse được source_node_ids JSON: {}", json);
+            return List.of();
+        }
+    }
+
+    private String normalizePath(String path) {
+        if (path == null) {
+            return "";
+        }
+        return path.replace('\\', '/').replaceAll("^/+", "");
+    }
+
+    private void runCommand(List<String> command) throws IOException, InterruptedException {
+        runCommandWithOutput(command);
+    }
+
+    private String runCommandWithOutput(List<String> command) throws IOException, InterruptedException {
+        ProcessBuilder pb = new ProcessBuilder(command);
+        pb.redirectErrorStream(true);
+        Process process = pb.start();
+
+        StringBuilder output = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(
+                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                output.append(line).append('\n');
+            }
+        }
+
+        if (!process.waitFor(GIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+            throw new IOException("Lệnh git quá thời gian cho phép: " + String.join(" ", command));
+        }
+
+        if (process.exitValue() != 0) {
+            throw new IOException(
+                    "Lệnh git thất bại (" + process.exitValue() + "): " + String.join(" ", command) + "\n" + output
+            );
+        }
+        return output.toString();
+    }
+
+    private void validateBaseSnapshot(
+            long projectId,
+            String commitSha
+    ) {
+        String sql = """
+            SELECT COUNT(*)
+            FROM code_map_node_snapshots
+            WHERE project_id = ?
+              AND commit_sha = ?
+            """;
+
+        Integer count = jdbcTemplate.queryForObject(
+                sql,
+                Integer.class,
+                projectId,
+                commitSha
+        );
+
+        if (count == null || count == 0) {
+            throw new IllegalStateException(
+                    "Không tìm thấy code_map snapshot của commit: "
+                            + commitSha
+            );
+        }
+    }
+}
