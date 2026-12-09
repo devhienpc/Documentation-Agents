@@ -35,6 +35,10 @@ public class Chunker {
         this.maxChars = maxChars;
     }
 
+    public int maxChars() {
+        return maxChars;
+    }
+
     /**
      * Tách các spec của tài liệu thành các chunk có độ dài không vượt quá
      * {@code maxChars}.
@@ -80,17 +84,20 @@ public class Chunker {
             List<String> sourceNodeIds,
             String text) {
         String chunkId = doc.docId() + "#" + position + "#" + part;
+        String docPath = doc.path() != null ? doc.path() : "";
         return new Chunk(
                 chunkId,
                 projectId,
                 commitSha,
                 doc.docId(),
                 doc.title(),
+                docPath,
                 specKey,
                 position,
                 part,
                 sourceNodeIds,
-                text);
+                text,
+                Chunk.computeContentHash(text));
     }
 
     private List<String> splitValue(String prefix, String value) {
