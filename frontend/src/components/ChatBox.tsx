@@ -72,6 +72,50 @@ function sanitizeMessageCitations(
   return valid;
 }
 
+/**
+ * Logo đầu chú gấu đồng bộ 100% đường nét và màu sắc với BearMascot.
+ */
+function BearHeadLogo() {
+  return (
+    <svg
+      width="28"
+      height="24"
+      viewBox="11 11 58 47"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+      style={{ flexShrink: 0 }}
+    >
+      {/* Tai */}
+      <circle cx="22" cy="22" r="9" fill="#1e293b" />
+      <circle cx="22" cy="22" r="4.5" fill="#5eead4" />
+      <circle cx="58" cy="22" r="9" fill="#1e293b" />
+      <circle cx="58" cy="22" r="4.5" fill="#5eead4" />
+
+      {/* Đầu gấu */}
+      <ellipse cx="40" cy="34" rx="22" ry="19" fill="#1e293b" />
+
+      {/* Má hồng */}
+      <ellipse cx="25" cy="38" rx="4.2" ry="2.6" fill="#fb7185" opacity="0.85" />
+      <ellipse cx="55" cy="38" rx="4.2" ry="2.6" fill="#fb7185" opacity="0.85" />
+
+      {/* Mắt */}
+      <circle cx="31" cy="32" r="3" fill="#f8fafc" />
+      <circle cx="31.8" cy="31.5" r="1.2" fill="#0f172a" />
+      <circle cx="49" cy="32" r="3" fill="#f8fafc" />
+      <circle cx="49.8" cy="31.5" r="1.2" fill="#0f172a" />
+
+      {/* Mũi & miệng */}
+      <ellipse cx="40" cy="37" rx="3.2" ry="2.2" fill="#0f172a" />
+      <path d="M36 41 Q40 45 44 41" stroke="#cbd5e1" strokeWidth="1.8" strokeLinecap="round" />
+
+      {/* Khăn quàng cổ xanh ngọc */}
+      <path d="M24 47 Q40 53 56 47" stroke="#2dd4bf" strokeWidth="5.5" strokeLinecap="round" />
+      <circle cx="40" cy="52" r="4" fill="#38bdf8" />
+    </svg>
+  );
+}
+
 function MessageTextWithCitations({
   text,
   projectId,
@@ -176,7 +220,13 @@ export default function ChatBox({
     <section className="chat-box" aria-label="Khung hỏi đáp mã nguồn">
       <header className="chat-box__header">
         <div>
-          <h2 className="chat-box__title">Bear AI</h2>
+          <h2
+            className="chat-box__title"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+          >
+            <BearHeadLogo />
+            <span>Bear AI</span>
+          </h2>
           <div className="chat-box__subtitle">
             {projects.length > 0 && onProjectChange ? (
               <label className="chat-box__project-picker">
@@ -214,8 +264,21 @@ export default function ChatBox({
               Xóa hội thoại
             </button>
           )}
-          <span className={`chat-box__mode-badge${isLoading ? ' is-loading' : ''}`}>
-            {isLoading ? 'Đang trả lời...' : 'Kết nối Backend API'}
+          <span
+            className={`chat-box__mode-badge${isLoading ? ' is-loading' : ''}`}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            <span
+              aria-hidden="true"
+              style={{
+                width: '7px',
+                height: '7px',
+                borderRadius: '50%',
+                background: isLoading ? '#2563eb' : '#10b981',
+                flexShrink: 0,
+              }}
+            />
+            {isLoading ? 'Đang trả lời...' : 'Đang hoạt động'}
           </span>
         </div>
       </header>
