@@ -47,7 +47,17 @@ code:
 app:
   cors:
     allowed-origins: http://localhost:5173
-
+  code-sync:
+    max-file-size-bytes: 524288     # 512 KB (tùy chỉnh theo nhu cầu)
+    binary-probe-bytes: 8192        # đọc 8 KB đầu để kiểm tra file nhị phân
+    ignored-dirs:
+      - .git
+      - node_modules
+      - target
+      - build
+      - dist
+      - .next
+      - cache
 # Cấu hình module lập chỉ mục và tìm kiếm
 search:
   source: ${SEARCH_SOURCE:db}
@@ -71,3 +81,4 @@ embedding:
   dimension: ${EMBEDDING_DIMENSION:128}
   batch-size: ${EMBEDDING_BATCH_SIZE:16}
   timeout-ms: ${EMBEDDING_TIMEOUT_MS:15000}
+

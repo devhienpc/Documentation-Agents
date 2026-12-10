@@ -156,6 +156,64 @@ public class IngestionRepository {
         jdbcTemplate.update(sql, documentId, specKey, specValue);
     }
 
+    public void deleteDriftSnapshots(Long projectId, String commitSha) {
+        jdbcTemplate.update(
+                "DELETE FROM doc_source_nodes WHERE project_id = ? AND commit_sha = ?",
+                projectId, commitSha
+        );
+
+        jdbcTemplate.update(
+                "DELETE FROM code_map_node_snapshots WHERE project_id = ? AND commit_sha = ?",
+                projectId, commitSha
+        );
+    }
+
+    public void insertCodeMapSnapshot(
+            Long projectId,
+            String commitSha,
+            String nodeId,
+            String name,
+            String filePath,
+            int startLine,
+            int endLine
+    ) {
+        String sql = """
+            INSERT INTO code_map_node_snapshots
+            (project_id, commit_sha, node_id, name,
+             file_path, start_line, end_line)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                name = VALUES(name),
+                file_path = VALUES(file_path),
+                start_line = VALUES(start_line),
+                end_line = VALUES(end_line)
+            """;
+
+        jdbcTemplate.update(
+                sql, projectId, commitSha, nodeId,
+                name, filePath, startLine, endLine
+        );
+    }
+
+    public void insertDocSourceNode(
+            Long projectId,
+            String commitSha,
+            String docId,
+            String nodeId
+    ) {
+        String sql = """
+            INSERT INTO doc_source_nodes
+            (project_id, commit_sha, doc_id, node_id)
+            VALUES (?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE
+                node_id = VALUES(node_id)
+            """;
+
+        jdbcTemplate.update(
+                sql, projectId, commitSha, docId, nodeId
+        );
+    }
+
     // Chèn mới hoặc cập nhật node_call khi trùng cặp caller - callee trong cùng project
     public void upsertNodeCall(Long projectId, Long callerPk, String callerNodeId, String calleeNodeId, Long calleePk, String analysisStatus) {
         String sql = "INSERT INTO node_calls (project_id, caller_pk, caller_node_id, callee_node_id, callee_pk, analysis_status) VALUES (?, ?, ?, ?, ?, ?) " +

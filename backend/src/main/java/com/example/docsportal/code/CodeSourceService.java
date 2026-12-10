@@ -13,7 +13,6 @@ import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -30,20 +29,29 @@ public class CodeSourceService {
     private final Path cacheBaseDir;
     private final SourceFileRepository sourceFileRepository;
     private final String sampleRepoDir;
+    private final CodeSyncProperties syncProperties;
 
     @Autowired
     public CodeSourceService(
             @Value("${code.cache-dir:./cache/repos}") String cacheDir,
             SourceFileRepository sourceFileRepository,
-            @Value("${code.sample-repo-dir:mock-2.1/sample-repo}") String sampleRepoDir
+            @Value("${code.sample-repo-dir:mock-2.1/sample-repo}") String sampleRepoDir,
+            @Autowired(required = false) CodeSyncProperties syncProperties
     ) {
         this.cacheBaseDir = Path.of(cacheDir);
         this.sourceFileRepository = sourceFileRepository;
         this.sampleRepoDir = sampleRepoDir;
+        this.syncProperties = syncProperties != null
+                ? syncProperties
+                : new CodeSyncProperties(
+                SourceFileProcessor.DEFAULT_MAX_FILE_SIZE_BYTES,
+                SourceFileProcessor.DEFAULT_BINARY_PROBE_BYTES,
+                List.of()
+        );
     }
 
     public CodeSourceService(String cacheDir, SourceFileRepository sourceFileRepository) {
-        this(cacheDir, sourceFileRepository, "mock-2.1/sample-repo");
+        this(cacheDir, sourceFileRepository, "mock-2.1/sample-repo", null);
     }
     /**
      * Tải hoặc cập nhật mã nguồn repository tại đúng commit_sha vào thư mục cache.
@@ -55,60 +63,137 @@ public class CodeSourceService {
         syncRepository(null, repoUrl, commitSha);
     }
 
-    public void syncRepository(Long projectId, String repoUrl, String commitSha) {
+
+    public void syncRepository(
+            Long projectId,
+            String repoUrl,
+            String commitSha
+    ) {
+        if (repoUrl == null || repoUrl.isBlank()) {
+            throw new IllegalArgumentException(
+                    "repoUrl không được để trống"
+            );
+        }
+
+        if (commitSha == null || commitSha.isBlank()) {
+            throw new IllegalArgumentException(
+                    "commitSha không được để trống"
+            );
+        }
+
+        long startNs = System.nanoTime();
         Path tempCloneDir = null;
+
         try {
             Files.createDirectories(cacheBaseDir);
-            String safeCommit = sanitizeCommitFolder(commitSha);
-            tempCloneDir = Files.createTempDirectory(cacheBaseDir, "clone-" + safeCommit + "-");
 
-            // Clone tạm vào thư mục riêng rồi checkout đúng commit_sha
-            runCommand(List.of("git", "clone", "--no-checkout", repoUrl, tempCloneDir.toString()));
-            runCommand(List.of("git", "-C", tempCloneDir.toString(), "checkout", commitSha));
+            String safeCommit = sanitizeCommitFolder(commitSha);
+
+            tempCloneDir = Files.createTempDirectory(
+                    cacheBaseDir,
+                    "clone-" + safeCommit + "-"
+            );
+
+            runCommand(List.of(
+                    "git",
+                    "clone",
+                    "--no-checkout",
+                    repoUrl,
+                    tempCloneDir.toString()
+            ));
+
+            runCommand(List.of(
+                    "git",
+                    "-C",
+                    tempCloneDir.toString(),
+                    "checkout",
+                    "--detach",
+                    commitSha
+            ));
 
             if (projectId != null) {
-                saveDirectoryToDb(projectId, commitSha, tempCloneDir);
-            }
-        } catch (IOException | InterruptedException ex) {
-            if (ex instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(
-                        "Lỗi tải/checkout mã nguồn cho repo=" + repoUrl + ", commit=" + commitSha,
-                        ex
+                saveDirectoryToDb(
+                        projectId,
+                        commitSha,
+                        tempCloneDir
+                );
+
+                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(
+                        System.nanoTime() - startNs
+                );
+
+                log.info(
+                        "Hoàn tất sync commit '{}' cho projectId={} trong {} ms",
+                        commitSha,
+                        projectId,
+                        elapsedMs
                 );
             }
-            Path fallbackDir = resolveSampleRepoDir();
-            if (projectId != null && fallbackDir != null) {
-                log.warn("Không clone được repo '{}' tại commit '{}', dùng mã nguồn mẫu tại '{}': {}",
-                        repoUrl, commitSha, fallbackDir.toAbsolutePath(), ex.getMessage());
-                try {
-                    saveDirectoryToDb(projectId, commitSha, fallbackDir);
-                    return;
-                } catch (IOException fallbackEx) {
-                    throw new IllegalStateException("Lỗi nạp mã nguồn mẫu vào source_files", fallbackEx);
-                }
-            }
+
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+
             throw new IllegalStateException(
-                    "Lỗi tải/checkout mã nguồn cho repo=" + repoUrl + ", commit=" + commitSha,
+                    "Quá trình đồng bộ source code bị gián đoạn",
                     ex
             );
+
+        } catch (IOException ex) {
+            throw new IllegalStateException(
+                    "Lỗi tải/checkout mã nguồn cho repo="
+                            + repoUrl
+                            + ", commit="
+                            + commitSha,
+                    ex
+            );
+
         } finally {
-            // Luôn xóa bản clone tạm sau khi xử lý xong hoặc khi có lỗi
             SourceFileProcessor.deleteTempDirQuietly(tempCloneDir);
         }
     }
 
-    private void saveDirectoryToDb(Long projectId, String commitSha, Path rootDir) throws IOException {
+
+
+    private void saveDirectoryToDb(
+            Long projectId,
+            String commitSha,
+            Path rootDir
+    ) throws IOException {
+
+        long stepStartNs = System.nanoTime();
+
+        int totalFilesSeen = 0;
+        int savedCount = 0;
+        int ignoredSkipped = 0;
+        int largeSkipped = 0;
+        int binarySkipped = 0;
+        int failedCount = 0;
+
         try (Stream<Path> walk = Files.walk(rootDir)) {
             List<Path> files = walk
+                    .filter(p -> !SourceFileProcessor
+                            .isSkippedDirectoryTree(rootDir, p))
                     .filter(Files::isRegularFile)
-                    .filter(p -> !SourceFileProcessor.isSkippedPath(rootDir, p))
                     .toList();
 
             for (Path file : files) {
+                totalFilesSeen++;
+
+                if (SourceFileProcessor.isSkippedPath(rootDir, file)) {
+                    ignoredSkipped++;
+                    log.debug("Bỏ qua file theo bộ lọc: {}", file);
+                    continue;
+                }
+
                 try {
                     SourceFileProcessor.ParsedSourceFile parsed =
-                            SourceFileProcessor.readAndNormalize(rootDir, file);
+                            SourceFileProcessor.readAndNormalize(
+                                    rootDir,
+                                    file,
+                                    syncProperties.maxFileSizeBytes(),
+                                    syncProperties.binaryProbeBytes()
+                            );
+
                     sourceFileRepository.upsert(
                             projectId,
                             commitSha,
@@ -116,11 +201,47 @@ public class CodeSourceService {
                             parsed.content(),
                             parsed.totalLines()
                     );
-                } catch (IOException ignored) {
-                    // Bỏ qua file không đọc được dạng UTF-8
+
+                    savedCount++;
+
+                } catch (SourceFileProcessor.SkippedFileException ex) {
+                    if ("LARGE_FILE".equals(ex.getReason())) {
+                        largeSkipped++;
+                    } else if ("BINARY_FILE".equals(ex.getReason())) {
+                        binarySkipped++;
+                    } else {
+                        failedCount++;
+                    }
+
+                    log.debug("Bỏ qua file [{}]: {}",
+                            ex.getReason(), ex.getMessage());
+
+                } catch (IOException ex) {
+                    failedCount++;
+                    log.warn("Lỗi đọc file '{}': {}",
+                            file, ex.getMessage());
                 }
             }
         }
+
+        long elapsedMs = TimeUnit.NANOSECONDS.toMillis(
+                System.nanoTime() - stepStartNs
+        );
+
+        log.info(
+                "Thống kê source_files | projectId={} | commit={} | " +
+                        "elapsedMs={} | total={} | saved={} | ignored={} | " +
+                        "large={} | binary={} | failed={}",
+                projectId,
+                commitSha,
+                elapsedMs,
+                totalFilesSeen,
+                savedCount,
+                ignoredSkipped,
+                largeSkipped,
+                binarySkipped,
+                failedCount
+        );
     }
 
     private Path resolveSampleRepoDir() {
@@ -164,10 +285,13 @@ public class CodeSourceService {
             if (total == 0) {
                 return "";
             }
-            String[] lines = parsed.content().split("\n", -1);
+            List<String> lines = parsed.content().lines().toList();
+
             int safeStart = Math.max(1, Math.min(startLine, total));
             int safeEnd = Math.max(safeStart, Math.min(endLine, total));
-            return String.join("\n", Arrays.asList(lines).subList(safeStart - 1, safeEnd));
+
+            return String.join("\n",
+                    lines.subList(safeStart - 1, safeEnd));
         } catch (IOException ex) {
             throw new IllegalStateException("Lỗi đọc file: " + filePath, ex);
         }

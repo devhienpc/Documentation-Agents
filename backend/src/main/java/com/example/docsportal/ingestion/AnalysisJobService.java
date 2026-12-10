@@ -2,6 +2,9 @@ package com.example.docsportal.ingestion;
 
 import com.example.docsportal.client.Group21Client;
 import com.example.docsportal.code.CodeSourceService;
+import com.example.docsportal.code.DriftAnalysisService;
+import com.example.docsportal.code.DriftAnalysisService.DriftResult;
+import com.example.docsportal.domain.ProjectQueryRepository;
 import com.example.docsportal.dto.AnalyzeJobResponse;
 import com.example.docsportal.dto.AnalyzeRequest;
 import com.example.docsportal.dto.JobResult;
@@ -10,6 +13,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.concurrent.TimeoutException;
 
 /**
@@ -25,20 +29,26 @@ public class AnalysisJobService {
     private final IngestionService ingestionService;
     private final CodeSourceService codeSourceService;
     private final IndexingService indexingService;
+    private final DriftAnalysisService driftAnalysisService;
+    private final ProjectQueryRepository projectQueryRepository;
 
     public AnalysisJobService(
             Group21Client group21Client,
             IngestionService ingestionService,
             CodeSourceService codeSourceService,
-            IndexingService indexingService
+            IndexingService indexingService,
+            DriftAnalysisService driftAnalysisService,
+            ProjectQueryRepository projectQueryRepository
     ) {
         this.group21Client = group21Client;
         this.ingestionService = ingestionService;
         this.codeSourceService = codeSourceService;
         this.indexingService = indexingService;
+        this.driftAnalysisService = driftAnalysisService;
+        this.projectQueryRepository = projectQueryRepository;
     }
 
-    public record IngestOutcome(Long projectId, JobResult result) {
+    public record IngestOutcome(Long projectId, JobResult result, List<String> affectedDocIds) {
     }
 
     public Long runAndIngest(String repoUrl, String projectName, String branch, String commitSha)
@@ -46,27 +56,103 @@ public class AnalysisJobService {
         return runAndIngestFull(repoUrl, projectName, branch, commitSha).projectId();
     }
 
-    public IngestOutcome runAndIngestFull(String repoUrl, String projectName, String branch, String commitSha)
-            throws TimeoutException, InterruptedException {
-        AnalyzeJobResponse started = group21Client.startAnalyze(new AnalyzeRequest(repoUrl, branch, commitSha));
-        if (started == null || started.jobId() == null || started.jobId().isBlank()) {
-            throw new IllegalStateException("Không nhận được job_id hợp lệ từ 2.1");
-        }
-        JobResult result = group21Client.pollUntilDone(started.jobId());
-        Long projectId = ingestionService.ingest(repoUrl, projectName, result);
 
-        String effectiveCommit = (result.commitSha() != null && !result.commitSha().isBlank())
-                ? result.commitSha()
-                : commitSha;
-        if (effectiveCommit != null && !effectiveCommit.isBlank()) {
-            codeSourceService.syncRepository(projectId, repoUrl, effectiveCommit);
-            try {
-                indexingService.indexProject(projectId, effectiveCommit);
-            } catch (Exception ex) {
-                log.warn("Không thể lập chỉ mục Qdrant cho projectId={}: {}", projectId, ex.getMessage());
-            }
+    public IngestOutcome runAndIngestFull(
+            String repoUrl,
+            String projectName,
+            String branch,
+            String commitSha
+    ) throws TimeoutException, InterruptedException {
+
+        AnalyzeJobResponse started = group21Client.startAnalyze(
+                new AnalyzeRequest(repoUrl, branch, commitSha)
+        );
+
+        if (started == null
+                || started.jobId() == null
+                || started.jobId().isBlank()) {
+
+            throw new IllegalStateException(
+                    "Không nhận được job_id hợp lệ từ 2.1"
+            );
         }
 
-        return new IngestOutcome(projectId, result);
+        JobResult result = group21Client.pollUntilDone(
+                started.jobId()
+        );
+
+        if (result == null
+                || result.commitSha() == null
+                || result.commitSha().isBlank()) {
+
+            throw new IllegalStateException(
+                    "Không nhận được commit_sha hợp lệ từ 2.1"
+            );
+        }
+
+        String effectiveCommit = result.commitSha();
+
+        Long existingProjectId =
+                projectQueryRepository.findAllProjects()
+                        .stream()
+                        .filter(p -> repoUrl != null
+                                && repoUrl.equals(p.repoUrl()))
+                        .map(ProjectQueryRepository.ProjectRow::id)
+                        .findFirst()
+                        .orElse(null);
+
+        String baseCommitSha = existingProjectId != null
+                ? projectQueryRepository
+                .findLatestCommitShaByProjectId(existingProjectId)
+                : null;
+
+        Long projectId = ingestionService.ingest(
+                repoUrl, projectName, result
+        );
+
+        codeSourceService.syncRepository(
+                projectId, repoUrl, effectiveCommit
+        );
+
+        List<String> affectedDocIds = List.of();
+
+        if (baseCommitSha != null
+                && !baseCommitSha.isBlank()
+                && !baseCommitSha.equals(effectiveCommit)) {
+
+            DriftResult driftResult =
+                    driftAnalysisService.analyzeDrift(
+                            projectId,
+                            repoUrl,
+                            baseCommitSha,
+                            effectiveCommit
+                    );
+
+            affectedDocIds = driftResult.affectedDocIds();
+
+            log.info(
+                    "Affected docIds cho projectId={} ({} -> {}): {}",
+                    projectId,
+                    baseCommitSha,
+                    effectiveCommit,
+                    affectedDocIds
+            );
+        }
+
+        try {
+            indexingService.indexProject(
+                    projectId, effectiveCommit
+            );
+        } catch (Exception ex) {
+            log.warn(
+                    "Không thể lập chỉ mục Qdrant cho projectId={}: {}",
+                    projectId,
+                    ex.getMessage()
+            );
+        }
+
+        return new IngestOutcome(
+                projectId, result, affectedDocIds
+        );
     }
 }
