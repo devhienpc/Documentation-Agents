@@ -74,4 +74,46 @@ class ChatAgentServiceTest {
         assertEquals(ChatAgentService.NOT_FOUND_MSG, response.answer());
         assertTrue(response.citations().isEmpty());
     }
+
+    @Test
+    void askNeverLeaksRawToolCallJsonIntoAnswerAndEnsuresInlineCitations() {
+        AtomicInteger callCount = new AtomicInteger(0);
+        LLMClient stubLlm = (systemPrompt, userMessage) -> {
+            if (callCount.incrementAndGet() == 1) {
+                return "{\"tool\": \"tim_trong_tai_lieu\", \"args\": {\"cau_hoi\": \"đăng nhập login auth\"}}";
+            }
+            return """
+                    {
+                      "answer": "Luồng đăng nhập xác thực mật khẩu và ký JWT token trả về cho client.",
+                      "citations": [
+                        { "file_path": "server/routes/auth.js", "start_line": 55, "end_line": 81 }
+                      ],
+                      "found": true
+                    }
+                    """;
+        };
+
+        DocSearchService stubSearch = new DocSearchService(null, null, null) {
+            @Override
+            public List<DocSearchResult> timTrongTaiLieu(Long projectId, String commitSha, String cauHoi, int k) {
+                return List.of(new DocSearchResult(
+                        "doc_fn_login#0#0", "doc_fn_login", "POST /login", "Luồng xử lý",
+                        "Xác thực email, mật khẩu và trả JWT token", 0.88,
+                        List.of("fn_login"),
+                        List.of(new NodeSummary("fn_login", "POST /login", "server/routes/auth.js", 55, 81))
+                ));
+            }
+        };
+
+        ChatAgentService service = new ChatAgentService(stubLlm, stubSearch, null, new ObjectMapper());
+        ChatAgentService.ChatResponse response = service.ask(1L, null, "sha-1", "Luồng đăng nhập hoạt động như thế nào?");
+
+        assertTrue(response.found());
+        assertFalse(response.answer().contains("\"tool\""));
+        assertTrue(response.answer().contains("[server/routes/auth.js:55-81]"),
+                "Câu trả lời phải luôn có thẻ trích dẫn [file:start-end] để UI tạo nút bấm mở code");
+        assertEquals(1, response.citations().size());
+        assertEquals(55, response.citations().get(0).startLine());
+        assertEquals(81, response.citations().get(0).endLine());
+    }
 }
