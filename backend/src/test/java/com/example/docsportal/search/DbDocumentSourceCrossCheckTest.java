@@ -234,7 +234,31 @@ class DbDocumentSourceCrossCheckTest {
                     caller_node_id VARCHAR(128) NOT NULL,
                     callee_node_id VARCHAR(128) NOT NULL,
                     callee_pk BIGINT NULL,
-                    analysis_status VARCHAR(32) NOT NULL DEFAULT 'analyzed'
+                    analysis_status VARCHAR(32) NOT NULL DEFAULT 'analyzed',
+                    UNIQUE (project_id, caller_node_id, callee_node_id)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE code_map_node_snapshots (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    project_id BIGINT NOT NULL,
+                    commit_sha VARCHAR(64) NOT NULL,
+                    node_id VARCHAR(128) NOT NULL,
+                    name VARCHAR(255) NOT NULL,
+                    file_path VARCHAR(512) NOT NULL,
+                    start_line INT NOT NULL,
+                    end_line INT NOT NULL,
+                    UNIQUE (project_id, commit_sha, node_id)
+                )
+                """);
+        jdbc.execute("""
+                CREATE TABLE doc_source_nodes (
+                    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+                    project_id BIGINT NOT NULL,
+                    commit_sha VARCHAR(64) NOT NULL,
+                    doc_id VARCHAR(128) NOT NULL,
+                    node_id VARCHAR(128) NOT NULL,
+                    UNIQUE (project_id, commit_sha, doc_id, node_id)
                 )
                 """);
     }
