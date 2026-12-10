@@ -326,3 +326,153 @@ router.put('/', async (req, res) => {
 
 module.exports = router;`,
 };
+
+/* ==========================================================================
+   Bộ dữ liệu lớn (~26 tài liệu) để kiểm thử cây thư mục dài, tài liệu thiếu
+   specs và sơ đồ Mermaid lỗi cú pháp. Chỉ dùng khi mở /docs?demo=large.
+   ========================================================================== */
+
+interface LargeDocDef {
+  /** Thư mục chứa tài liệu, ví dụ 'modules/server/controllers' */
+  dir: string;
+  /** Tên tài liệu (không gồm đuôi .md) */
+  name: string;
+  title: string;
+  purpose: string;
+  /** Các hàm sẽ sinh thành CodeMapNode và source_node_ids */
+  fns: string[];
+  /** 'empty' cố tình để specs: [] nhằm kiểm thử trường hợp thiếu Specs */
+  specs: 'full' | 'empty';
+  /** 'invalid' cố tình để sơ đồ lỗi cú pháp */
+  mermaid: 'valid' | 'invalid' | 'none';
+  endpoint?: string;
+}
+
+const LARGE_DOC_DEFS: LargeDocDef[] = [
+  { dir: 'modules/server/routes', name: 'users', title: 'Tài liệu kỹ thuật module người dùng: server/routes/users.js', purpose: 'Khai báo các endpoint quản lý hồ sơ người dùng.', fns: ['GET /users/me', 'PATCH /users/me'], specs: 'full', mermaid: 'valid', endpoint: 'GET /api/users/me' },
+  { dir: 'modules/server/routes', name: 'projects', title: 'Tài liệu kỹ thuật module dự án: server/routes/projects.js', purpose: 'Khai báo các endpoint tạo và liệt kê dự án.', fns: ['GET /projects', 'POST /projects'], specs: 'full', mermaid: 'valid', endpoint: 'GET /api/projects' },
+  { dir: 'modules/server/controllers', name: 'userController', title: 'Tài liệu kỹ thuật controller người dùng', purpose: 'Xử lý nghiệp vụ hồ sơ, đổi mật khẩu và xóa tài khoản.', fns: ['getProfile', 'updateProfile', 'changePassword', 'deleteAccount', 'listSessions', 'revokeSession'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/server/controllers', name: 'taskController', title: 'Tài liệu kỹ thuật controller công việc', purpose: 'Xử lý tạo, sửa, xóa và lọc công việc.', fns: ['listTasks', 'createTask', 'updateTask', 'removeTask'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/server/controllers', name: 'projectController', title: 'Tài liệu kỹ thuật controller dự án', purpose: 'Xử lý vòng đời dự án và thành viên.', fns: ['listProjects', 'createProject', 'addMember'], specs: 'full', mermaid: 'none' },
+  { dir: 'modules/server/controllers', name: 'authController', title: 'Tài liệu kỹ thuật controller xác thực', purpose: 'Xử lý đăng ký, đăng nhập và làm mới token.', fns: ['register', 'login', 'refreshToken'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/server/services', name: 'userService', title: 'Tài liệu kỹ thuật service người dùng', purpose: 'Truy vấn và cập nhật dữ liệu người dùng.', fns: ['findById', 'updateById'], specs: 'full', mermaid: 'none' },
+  { dir: 'modules/server/services', name: 'taskService', title: 'Tài liệu kỹ thuật service công việc', purpose: 'Truy vấn công việc theo người dùng và trạng thái.', fns: ['queryTasks', 'saveTask'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/server/services', name: 'tokenService', title: 'Tài liệu kỹ thuật service token', purpose: 'Phát hành và kiểm tra JWT.', fns: ['signAccessToken', 'verifyAccessToken'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/server/services', name: 'emailService', title: 'Tài liệu kỹ thuật service email', purpose: 'Gửi email xác nhận và thông báo.', fns: ['sendWelcomeEmail', 'sendResetEmail'], specs: 'full', mermaid: 'none' },
+  { dir: 'modules/server/services', name: 'cacheService', title: 'Tài liệu kỹ thuật service bộ nhớ đệm', purpose: 'Lưu tạm kết quả truy vấn thường dùng.', fns: ['getCached', 'setCached'], specs: 'empty', mermaid: 'none' },
+  { dir: 'modules/server/middlewares', name: 'requireAuth', title: 'Tài liệu kỹ thuật middleware xác thực', purpose: 'Chặn request thiếu hoặc sai JWT.', fns: ['requireAuth'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/server/middlewares', name: 'errorHandler', title: 'Tài liệu kỹ thuật middleware xử lý lỗi', purpose: 'Chuẩn hóa phản hồi lỗi. Sơ đồ ở file này cố tình lỗi cú pháp để kiểm thử.', fns: ['handleError'], specs: 'full', mermaid: 'invalid' },
+  { dir: 'modules/server/middlewares', name: 'rateLimiter', title: 'Tài liệu kỹ thuật middleware giới hạn tần suất', purpose: 'Giới hạn số request theo IP.', fns: ['limitByIp'], specs: 'full', mermaid: 'none' },
+  { dir: 'modules/server/middlewares', name: 'requestLogger', title: 'Tài liệu kỹ thuật middleware ghi log request', purpose: 'Ghi lại phương thức, đường dẫn và thời gian xử lý.', fns: ['logRequest'], specs: 'empty', mermaid: 'none' },
+  { dir: 'modules/client/components', name: 'TaskList', title: 'Tài liệu kỹ thuật component danh sách công việc', purpose: 'Hiển thị danh sách công việc theo bộ lọc.', fns: ['TaskList'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/client/components', name: 'TaskItem', title: 'Tài liệu kỹ thuật component một công việc', purpose: 'Hiển thị và đánh dấu hoàn thành một công việc.', fns: ['TaskItem', 'toggleDone'], specs: 'full', mermaid: 'none' },
+  { dir: 'modules/client/components', name: 'LoginForm', title: 'Tài liệu kỹ thuật component form đăng nhập', purpose: 'Thu thập gmail, mật khẩu và gọi API đăng nhập.', fns: ['LoginForm', 'handleSubmit'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/client/components', name: 'Sidebar', title: 'Tài liệu kỹ thuật component thanh bên', purpose: 'Điều hướng giữa các màn hình chính.', fns: ['Sidebar'], specs: 'full', mermaid: 'none' },
+  { dir: 'modules/client/hooks', name: 'useAuth', title: 'Tài liệu kỹ thuật hook xác thực', purpose: 'Quản lý trạng thái đăng nhập phía client.', fns: ['useAuth', 'logout'], specs: 'full', mermaid: 'valid' },
+  { dir: 'modules/client/hooks', name: 'useTasks', title: 'Tài liệu kỹ thuật hook công việc', purpose: 'Tải và đồng bộ danh sách công việc.', fns: ['useTasks'], specs: 'full', mermaid: 'none' },
+  { dir: 'modules/client/hooks', name: 'useDebounce', title: 'Tài liệu kỹ thuật hook trì hoãn giá trị', purpose: 'Trì hoãn cập nhật giá trị khi người dùng gõ.', fns: ['useDebounce'], specs: 'empty', mermaid: 'none' },
+];
+
+function toSourcePath(dir: string, name: string): string {
+  const base = dir.replace(/^modules\//, '');
+  const ext = dir.startsWith('modules/client/components') ? 'tsx' : dir.startsWith('modules/client') ? 'ts' : 'js';
+  return `${base}/${name}.${ext}`;
+}
+
+function toNodeId(filePath: string, fn: string): string {
+  return `fn_${filePath.replace(/[^a-zA-Z0-9]+/g, '_')}_${fn.replace(/[^a-zA-Z0-9]+/g, '_')}`;
+}
+
+function buildLargeMock(): JobResultData {
+  const extraNodes: JobResultData['code_map'] = [];
+  const extraDocs: JobResultData['documents'] = [];
+
+  for (const def of LARGE_DOC_DEFS) {
+    const filePath = toSourcePath(def.dir, def.name);
+    const nodes = def.fns.map((fn, index) => {
+      const start = 10 + index * 20;
+      return {
+        node_id: toNodeId(filePath, fn),
+        name: fn,
+        file_path: filePath,
+        start_line: start,
+        end_line: start + 15,
+        calls: [] as string[],
+      };
+    });
+    extraNodes.push(...nodes);
+
+    const bullets = nodes
+      .map((n) => `- \`${n.name}\` tại [${n.file_path}:${n.start_line}-${n.end_line}].`)
+      .join('\n');
+
+    let diagram = '';
+    if (def.mermaid === 'valid') {
+      const lines = nodes.map((n) => `  ${n.node_id}["${n.name}"]`);
+      const edges = nodes.slice(1).map((n, i) => `  ${nodes[i].node_id} --> ${n.node_id}`);
+      diagram = [
+        '```mermaid',
+        'flowchart LR',
+        `  Client["Client"] --> ${nodes[0].node_id}`,
+        ...lines,
+        ...edges,
+        '```',
+      ].join('\n');
+    } else if (def.mermaid === 'invalid') {
+      diagram = ['```mermaid', 'flowchart LR', '  A[Bắt đầu --> B{{ Kết thúc', '```'].join('\n');
+    }
+
+    const specs =
+      def.specs === 'empty'
+        ? []
+        : [
+            { key: 'Mục đích', value: def.purpose },
+            ...(def.endpoint ? [{ key: 'Endpoint', value: def.endpoint }] : []),
+            { key: 'Tệp nguồn', value: filePath },
+            { key: 'Số hàm', value: String(nodes.length) },
+          ];
+
+    extraDocs.push({
+      doc_id: `doc_${def.dir.replace(/^modules\//, '').replace(/[^a-zA-Z0-9]+/g, '_')}_${def.name}`,
+      title: def.title,
+      path: `${def.dir}/${def.name}.md`,
+      markdown: `## Tổng quan\n\n${def.purpose}\n\n## Hàm chính\n\n${bullets}\n${diagram ? `\n## Luồng xử lý\n\n${diagram}\n` : ''}`,
+      source_node_ids: nodes.map((n) => n.node_id),
+      specs,
+    });
+  }
+
+  return {
+    ...MOCK_JOB_RESULT,
+    job_id: 'job-mock-large',
+    code_map: [...MOCK_JOB_RESULT.code_map, ...extraNodes],
+    documents: [...MOCK_JOB_RESULT.documents, ...extraDocs],
+  };
+}
+
+/** Bộ dữ liệu ~26 tài liệu cho kiểm thử (mở /docs?demo=large). */
+export const MOCK_LARGE_JOB_RESULT: JobResultData = buildLargeMock();
+
+/**
+ * Trả về mã nguồn mẫu cho một file trong bộ dữ liệu lớn:
+ * dùng nội dung có sẵn nếu có, nếu không sinh 160 dòng giả có đánh dấu từng hàm.
+ */
+export function getMockSourceCode(filePath: string): string {
+  if (MOCK_SOURCE_FILES[filePath]) {
+    return MOCK_SOURCE_FILES[filePath];
+  }
+  const nodes = MOCK_LARGE_JOB_RESULT.code_map.filter((n) => n.file_path === filePath);
+  const lines: string[] = [];
+  for (let i = 1; i <= 160; i += 1) {
+    const starting = nodes.find((n) => n.start_line === i);
+    const ending = nodes.find((n) => n.end_line === i);
+    if (starting) {
+      lines.push(`export async function ${starting.name.replace(/[^a-zA-Z0-9_]/g, '_')}(req, res) {`);
+    } else if (ending) {
+      lines.push('}');
+    } else {
+      lines.push(`  // ${filePath} dòng ${i}`);
+    }
+  }
+  return lines.join('\n');
+}

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 /**
  * Một mục tài liệu trong cây thư mục tài liệu.
@@ -16,6 +16,8 @@ export interface DocTreeProps {
   selectedDocId?: string;
   /** Callback khi người dùng chọn một tài liệu */
   onSelect: (docId: string) => void;
+  /** Mỗi lần giá trị này tăng lên, toàn bộ thư mục đang mở sẽ được thu gọn */
+  collapseAllToken?: number;
 }
 
 export interface DocTreeFolderNode {
@@ -85,12 +87,43 @@ export function buildDocTree(items: DocTreeItem[]): DocTreeNode[] {
 }
 
 /**
+ * Gom đường dẫn của mọi thư mục trong cây để thu gọn hàng loạt.
+ */
+function collectFolderPaths(nodes: DocTreeNode[], acc: string[] = []): string[] {
+  for (const node of nodes) {
+    if (node.type === 'folder') {
+      acc.push(node.fullPath);
+      collectFolderPaths(node.children, acc);
+    }
+  }
+  return acc;
+}
+
+/**
  * Component hiển thị cây thư mục tài liệu bên thanh điều hướng trái.
  * Không sử dụng icon mặc định (emoji / icon thư viện / dấu đầu dòng mặc định).
  */
-export default function DocTree({ items, selectedDocId, onSelect }: DocTreeProps) {
+export default function DocTree({
+  items,
+  selectedDocId,
+  onSelect,
+  collapseAllToken = 0,
+}: DocTreeProps) {
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
-  const tree = buildDocTree(items);
+  const tree = useMemo(() => buildDocTree(items), [items]);
+
+  useEffect(() => {
+    if (collapseAllToken === 0) {
+      return;
+    }
+    const collapsed: Record<string, boolean> = {};
+    for (const path of collectFolderPaths(tree)) {
+      collapsed[path] = true;
+    }
+    setCollapsedFolders(collapsed);
+    // Chỉ chạy khi người dùng bấm nút Thu gọn (token thay đổi)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collapseAllToken]);
 
   const toggleFolder = (folderPath: string) => {
     setCollapsedFolders((prev) => ({

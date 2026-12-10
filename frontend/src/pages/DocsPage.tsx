@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { fetchCodeSnippet } from '../api/codeApi';
 import CodeViewer from '../components/CodeViewer';
 import DocTree, { type DocTreeItem } from '../components/DocTree';
 import MarkdownView from '../components/MarkdownView';
+import { MOCK_LARGE_JOB_RESULT, getMockSourceCode } from '../data/mockDocsData';
 import {
   normalizeSpecs,
   type CodeMapNode,
@@ -71,7 +72,9 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   // Kết quả phân tích được HomePage truyền qua router state khi bấm "Mở tài liệu"
   const location = useLocation();
   const navResult = (location.state as { jobResult?: JobResultData } | null)?.jobResult;
-  const initialData = initialDataProp ?? navResult;
+  // /docs?demo=large: nạp bộ ~26 tài liệu mẫu để kiểm thử (không ảnh hưởng chế độ chạy thật)
+  const isDemo = new URLSearchParams(location.search).get('demo') === 'large';
+  const initialData = initialDataProp ?? navResult ?? (isDemo ? MOCK_LARGE_JOB_RESULT : undefined);
   const [jobData, setJobData] = useState<JobResultData>(initialData ?? EMPTY_JOB_RESULT);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedDocId, setSelectedDocId] = useState<string>(
@@ -82,6 +85,28 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [sidebarQuery, setSidebarQuery] = useState<string>('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [isFetching, setIsFetching] = useState<boolean>(!initialData);
+  const [isSwitchingDoc, setIsSwitchingDoc] = useState<boolean>(false);
+  const [collapseToken, setCollapseToken] = useState<number>(0);
+  const [isNodesExpanded, setIsNodesExpanded] = useState<boolean>(true);
+  const [showAllSources, setShowAllSources] = useState<boolean>(false);
+  const switchTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => () => window.clearTimeout(switchTimerRef.current), []);
+
+  /** Chọn tài liệu; ở chế độ demo mô phỏng độ trễ ~250ms để hiển thị skeleton. */
+  const handleSelectDoc = useCallback(
+    (docId: string) => {
+      setSelectedDocId(docId);
+      setShowAllSources(false);
+      if (isDemo) {
+        setIsSwitchingDoc(true);
+        window.clearTimeout(switchTimerRef.current);
+        switchTimerRef.current = window.setTimeout(() => setIsSwitchingDoc(false), 250);
+      }
+    },
+    [isDemo]
+  );
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -111,6 +136,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
 
     let cancelled = false;
     setLoadError(null);
+    setIsFetching(true);
     apiFetch<JobResultData>('/api/docs')
       .then((data) => {
         if (!cancelled && data && Array.isArray(data.documents) && data.documents.length > 0) {
@@ -123,6 +149,11 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
           setLoadError(
             `Không thể tải tài liệu từ Backend (${err instanceof Error ? err.message : 'lỗi kết nối'}). Hãy kiểm tra Backend đang chạy hoặc quay lại Trang chủ để phân tích dự án.`
           );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setIsFetching(false);
         }
       });
 
@@ -207,12 +238,14 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
    */
   const handleOpenCode: OpenCodeFn = useCallback(
     (file_path: string, start_line: number, end_line: number) => {
-      setActiveCodeTarget({
-        filePath: file_path,
-        startLine: start_line,
-        endLine: end_line,
+      startTransition(() => {
+        setActiveCodeTarget({
+          filePath: file_path,
+          startLine: start_line,
+          endLine: end_line,
+        });
+        setCodeScrollKey((prev) => prev + 1);
       });
-      setCodeScrollKey((prev) => prev + 1);
       openCode?.(file_path, start_line, end_line);
     },
     [openCode]
@@ -228,6 +261,16 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   useEffect(() => {
     if (!activeCodeTarget) {
       setLoadedCode({ code: '', baseLine: 1, isLoading: false, error: null });
+      return;
+    }
+
+    if (isDemo) {
+      setLoadedCode({
+        code: getMockSourceCode(activeCodeTarget.filePath),
+        baseLine: 1,
+        isLoading: false,
+        error: null,
+      });
       return;
     }
 
@@ -265,19 +308,38 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
       });
 
     return () => controller.abort();
-  }, [activeCodeTarget, jobData]);
+  }, [activeCodeTarget, jobData, isDemo]);
+
+  const stableCodeMap = useMemo(() => jobData.code_map, [jobData.code_map]);
+
+  const articleMarkdown = useMemo(
+    () => (activeDoc ? stripLeadingH1(activeDoc.markdown) : ''),
+    [activeDoc]
+  );
 
   const orderedSpecs = useMemo(
     () => (activeDoc ? normalizeSpecs(activeDoc.specs) : []),
     [activeDoc]
   );
 
-  const hasRightRail = orderedSpecs.length > 0 || Boolean(activeCodeTarget);
+  const isLoadingDoc = isFetching || isSwitchingDoc;
+
+  const hasRightRail = isLoadingDoc || Boolean(activeDoc) || Boolean(activeCodeTarget);
+
+  const resolvedSources = useMemo(
+    () =>
+      activeSourceNodes
+        .map(({ node }) => node)
+        .filter((node): node is CodeMapNode => node !== null),
+    [activeSourceNodes]
+  );
+  const visibleSources = showAllSources ? resolvedSources : resolvedSources.slice(0, 4);
+  const hiddenSourceCount = resolvedSources.length - visibleSources.length;
 
   const shortCommit = jobData.commit_sha ? jobData.commit_sha.slice(0, 8) : '';
 
   const renderSpecsCard = (isInline: boolean) =>
-    orderedSpecs.length > 0 ? (
+    activeDoc ? (
       <section
         className={`specs-card${isInline ? ' specs-card--inline' : ''}`}
         aria-label="Đặc tả tóm tắt (Specs)"
@@ -286,6 +348,9 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
           <h2 className="specs-card-title">ĐẶC TẢ TÓM TẮT (SPECS)</h2>
           <span className="specs-card-count">{orderedSpecs.length} mục</span>
         </div>
+        {orderedSpecs.length === 0 ? (
+          <p className="specs-card-empty">Tài liệu này chưa có đặc tả tóm tắt.</p>
+        ) : (
         <dl className="specs-card-list">
           {orderedSpecs.map((spec, index) => (
             <div key={`${index}-${spec.key}`} className="specs-card-row">
@@ -299,6 +364,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
             </div>
           ))}
         </dl>
+        )}
       </section>
     ) : null;
 
@@ -405,65 +471,92 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
             )}
           </div>
 
-          <section className="sidebar-section">
-            <h2 className="sidebar-section-title">Tài liệu</h2>
-            <DocTree
-              items={filteredTreeItems}
-              selectedDocId={activeDoc?.doc_id}
-              onSelect={(docId) => setSelectedDocId(docId)}
-            />
+          <section className="sidebar-section sidebar-section--tree">
+            <div className="sidebar-section-head">
+              <h2 className="sidebar-section-title">Tài liệu</h2>
+              <button
+                type="button"
+                className="sidebar-collapse-btn"
+                onClick={() => setCollapseToken((token) => token + 1)}
+                title="Thu gọn tất cả thư mục"
+              >
+                Thu gọn
+              </button>
+            </div>
+            <div className="sidebar-scroll">
+              <DocTree
+                items={filteredTreeItems}
+                selectedDocId={activeDoc?.doc_id}
+                onSelect={handleSelectDoc}
+                collapseAllToken={collapseToken}
+              />
+            </div>
           </section>
 
           <section className="sidebar-section sidebar-section--nodes">
-            <h2 className="sidebar-section-title">Hàm trong file</h2>
-            {filteredSourceNodes.length === 0 ? (
-              <p className="source-nodes-empty">
-                {normalizedQuery
-                  ? 'Không tìm thấy hàm phù hợp.'
-                  : 'Tài liệu này chưa liên kết hàm mã nguồn nào.'}
-              </p>
-            ) : (
-              <ul className="source-nodes-list">
-                {filteredSourceNodes.map(({ nodeId, node }) => {
-                  if (!node) {
-                    return (
-                      <li key={nodeId} className="source-node-item is-unresolved">
-                        <span className="source-node-name">{nodeId}</span>
-                        <span className="source-node-meta">Chưa có trong code_map</span>
-                      </li>
-                    );
-                  }
+            <div className="sidebar-section-head">
+              <h2 className="sidebar-section-title">Hàm trong file</h2>
+              <button
+                type="button"
+                className="sidebar-collapse-btn"
+                onClick={() => setIsNodesExpanded((prev) => !prev)}
+                aria-expanded={isNodesExpanded}
+              >
+                {isNodesExpanded ? 'Thu gọn' : 'Mở rộng'}
+              </button>
+            </div>
+            {isNodesExpanded && (
+              <div className="sidebar-scroll">
+                {filteredSourceNodes.length === 0 ? (
+                  <p className="source-nodes-empty">
+                    {normalizedQuery
+                      ? 'Không tìm thấy hàm phù hợp.'
+                      : 'Tài liệu này chưa liên kết hàm mã nguồn nào.'}
+                  </p>
+                ) : (
+                  <ul className="source-nodes-list">
+                    {filteredSourceNodes.map(({ nodeId, node }) => {
+                      if (!node) {
+                        return (
+                          <li key={nodeId} className="source-node-item is-unresolved">
+                            <span className="source-node-name">{nodeId}</span>
+                            <span className="source-node-meta">Chưa có trong code_map</span>
+                          </li>
+                        );
+                      }
 
-                  const isActiveNode =
-                    activeCodeTarget?.filePath === node.file_path &&
-                    activeCodeTarget?.startLine === node.start_line &&
-                    activeCodeTarget?.endLine === node.end_line;
+                      const isActiveNode =
+                        activeCodeTarget?.filePath === node.file_path &&
+                        activeCodeTarget?.startLine === node.start_line &&
+                        activeCodeTarget?.endLine === node.end_line;
 
-                  return (
-                    <li key={node.node_id}>
-                      <button
-                        type="button"
-                        className={`source-node-button${isActiveNode ? ' is-active' : ''}`}
-                        onClick={() =>
-                          handleOpenCode(
-                            node.file_path,
-                            node.start_line,
-                            node.end_line
-                          )
-                        }
-                      >
-                        <div className="source-node-top">
-                          <span className="source-node-name">{node.name}</span>
-                          <span className="source-node-lines">
-                            {node.start_line}-{node.end_line}
-                          </span>
-                        </div>
-                        <div className="source-node-path">{node.file_path}</div>
-                      </button>
-                    </li>
-                  );
-                })}
-              </ul>
+                      return (
+                        <li key={node.node_id}>
+                          <button
+                            type="button"
+                            className={`source-node-button${isActiveNode ? ' is-active' : ''}`}
+                            onClick={() =>
+                              handleOpenCode(
+                                node.file_path,
+                                node.start_line,
+                                node.end_line
+                              )
+                            }
+                          >
+                            <div className="source-node-top">
+                              <span className="source-node-name">{node.name}</span>
+                              <span className="source-node-lines">
+                                {node.start_line}-{node.end_line}
+                              </span>
+                            </div>
+                            <div className="source-node-path">{node.file_path}</div>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </div>
             )}
           </section>
         </aside>
@@ -473,7 +566,18 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
             }`}
         >
           <section className="docs-content-area">
-            {activeDoc ? (
+            {isLoadingDoc ? (
+              <div className="docs-document-card docs-skeleton" aria-busy="true" aria-label="Đang tải tài liệu">
+                <div className="skeleton skeleton-line skeleton-line--meta" />
+                <div className="skeleton skeleton-line skeleton-line--title" />
+                <div className="skeleton skeleton-line" />
+                <div className="skeleton skeleton-line" />
+                <div className="skeleton skeleton-line skeleton-line--short" />
+                <div className="skeleton skeleton-block" />
+                <div className="skeleton skeleton-line" />
+                <div className="skeleton skeleton-line skeleton-line--short" />
+              </div>
+            ) : activeDoc ? (
               <>
                 <aside
                   className="drift-alert"
@@ -555,17 +659,47 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                     <h1 className="docs-article-title">{activeDoc.title}</h1>
                   </header>
 
+                  {resolvedSources.length > 0 && (
+                    <div className="source-pills" aria-label="Node nguồn của tài liệu">
+                      <span className="source-pills-label">Node nguồn</span>
+                      {visibleSources.map((node) => (
+                        <button
+                          key={node.node_id}
+                          type="button"
+                          className="source-pill"
+                          onClick={() =>
+                            handleOpenCode(node.file_path, node.start_line, node.end_line)
+                          }
+                          title="Xem code"
+                        >
+                          {node.name} ({node.file_path}:{node.start_line}-{node.end_line})
+                        </button>
+                      ))}
+                      {(hiddenSourceCount > 0 || showAllSources) &&
+                        resolvedSources.length > 4 && (
+                          <button
+                            type="button"
+                            className="source-pill source-pill--more"
+                            onClick={() => setShowAllSources((prev) => !prev)}
+                            aria-expanded={showAllSources}
+                          >
+                            {showAllSources ? 'Thu gọn' : `+${hiddenSourceCount} node khác`}
+                          </button>
+                        )}
+                    </div>
+                  )}
+
                   <MarkdownView
-                    content={stripLeadingH1(activeDoc.markdown)}
+                    content={articleMarkdown}
                     specs={activeDoc.specs}
                     mermaidDiagram={activeDoc.mermaid_diagram}
-                    codeMap={jobData.code_map}
+                    codeMap={stableCodeMap}
                     openCode={handleOpenCode}
                     hideSpecs
                   />
                 </div>
 
-                {activeCodeTarget && renderSpecsCard(true)}
+                {activeCodeTarget && !isLoadingDoc && renderSpecsCard(true)}
               </>
             ) : (
               <div className="docs-empty-state">
@@ -594,6 +728,13 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                     onClose={() => setActiveCodeTarget(null)}
                   />
                 </div>
+              ) : isLoadingDoc ? (
+                <section className="specs-card docs-skeleton" aria-busy="true">
+                  <div className="skeleton skeleton-line skeleton-line--meta" />
+                  <div className="skeleton skeleton-line" />
+                  <div className="skeleton skeleton-line skeleton-line--short" />
+                  <div className="skeleton skeleton-line" />
+                </section>
               ) : (
                 renderSpecsCard(false)
               )}

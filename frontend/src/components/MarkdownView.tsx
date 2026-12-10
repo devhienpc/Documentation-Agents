@@ -1,4 +1,4 @@
-import { Children, Fragment, type ReactNode } from 'react';
+import { Children, Fragment, memo, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
 import MermaidView from './MermaidView';
 import {
@@ -74,7 +74,7 @@ function renderWithCitations(
  * và bảng Specs đặt CẠNH vùng đọc Markdown theo bố cục 2 cột.
  * Bảng Specs luôn giữ nguyên thứ tự gốc của các key trong JSON trả về.
  */
-export default function MarkdownView({
+const MarkdownView = memo(function MarkdownView({
   content,
   specs,
   mermaidDiagram,
@@ -117,7 +117,7 @@ export default function MarkdownView({
                 <MermaidView
                   diagram={diagramSource}
                   codeMap={codeMap}
-                  openCode={openCode}
+                  onOpenCode={openCode}
                 />
               );
             }
@@ -137,7 +137,7 @@ export default function MarkdownView({
           <MermaidView
             diagram={trimmedStandaloneMermaid}
             codeMap={codeMap}
-            openCode={openCode}
+            onOpenCode={openCode}
           />
         </div>
       )}
@@ -183,4 +183,6 @@ export default function MarkdownView({
       </aside>
     </div>
   );
-}
+});
+
+export default MarkdownView;

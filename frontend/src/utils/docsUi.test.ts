@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildDocTree } from '../components/DocTree';
 import {
+  extractMermaidActorName,
   extractMermaidBlockId,
   findMatchedCodeNode,
 } from '../components/MermaidView';
@@ -83,8 +84,17 @@ describe('Mermaid node_id mapping', () => {
       end_line: 81,
       calls: [],
     },
+    {
+      node_id: 'fn_src_components_login_form',
+      name: 'LoginForm',
+      file_path: 'src/components/LoginForm.tsx',
+      start_line: 10,
+      end_line: 45,
+      calls: [],
+    },
   ];
   const codeMapById = new Map(sampleNodes.map((n) => [n.node_id, n]));
+  const codeMapByName = new Map(sampleNodes.map((n) => [n.name, n]));
 
   it('khớp được id khối trùng với node_id và bỏ qua id kiểu ReqReg', () => {
     const fakeMatchedEl = {
@@ -104,5 +114,42 @@ describe('Mermaid node_id mapping', () => {
     const reqRegId = extractMermaidBlockId(fakeReqRegEl);
     expect(reqRegId).toBe('ReqReg');
     expect(findMatchedCodeNode(reqRegId, codeMapById)).toBeNull();
+  });
+
+  it('khớp được actor trong sequenceDiagram theo tên hoặc node_id và bỏ qua actor khái niệm', () => {
+    const fakeActorGroup = {
+      getAttribute: () => null,
+      querySelector: (selector: string) => {
+        if (selector === 'text.actor') {
+          return { textContent: 'LoginForm' };
+        }
+        if (selector === 'rect.actor') {
+          return { getAttribute: (attr: string) => (attr === 'name' ? 'LoginForm' : null) };
+        }
+        return null;
+      },
+    } as unknown as Element;
+
+    const actorBlockId = extractMermaidBlockId(fakeActorGroup);
+    const actorName = extractMermaidActorName(fakeActorGroup);
+    expect(actorName).toBe('LoginForm');
+    expect(
+      findMatchedCodeNode(actorBlockId, codeMapById, actorName, codeMapByName)
+    ).toEqual(sampleNodes[1]);
+
+    const fakeGenericActor = {
+      getAttribute: () => null,
+      querySelector: (selector: string) =>
+        selector === 'text.actor' ? { textContent: 'Client' } : null,
+    } as unknown as Element;
+
+    expect(
+      findMatchedCodeNode(
+        extractMermaidBlockId(fakeGenericActor),
+        codeMapById,
+        extractMermaidActorName(fakeGenericActor),
+        codeMapByName
+      )
+    ).toBeNull();
   });
 });
