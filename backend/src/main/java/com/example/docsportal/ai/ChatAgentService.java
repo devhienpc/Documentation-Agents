@@ -2,18 +2,26 @@ package com.example.docsportal.ai;
 
 import com.example.docsportal.domain.SourceFileRepository;
 import com.example.docsportal.search.DocSearchService;
+import com.example.docsportal.search.DocumentSource;
+import com.example.docsportal.search.IndexingService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 @Service
 public class ChatAgentService {
+
+    private static final Logger log = LoggerFactory.getLogger(ChatAgentService.class);
 
     public static final String PROMPT_VERSION = "v1";
     public static final String PROMPT_PATH = "prompts/v1.md";
@@ -35,18 +43,37 @@ public class ChatAgentService {
     private final LLMClient llmClient;
     private final DocSearchService docSearchService;
     private final SourceFileRepository sourceFileRepository;
+    private final DocumentSource documentSource;
+    private final IndexingService indexingService;
     private final ObjectMapper objectMapper;
 
+    @Autowired
+    public ChatAgentService(
+            LLMClient llmClient,
+            DocSearchService docSearchService,
+            SourceFileRepository sourceFileRepository,
+            DocumentSource documentSource,
+            IndexingService indexingService,
+            ObjectMapper objectMapper
+    ) {
+        this.llmClient = llmClient;
+        this.docSearchService = docSearchService;
+        this.sourceFileRepository = sourceFileRepository;
+        this.documentSource = documentSource;
+        this.indexingService = indexingService;
+        this.objectMapper = objectMapper;
+    }
+
+    /**
+     * Constructor tương thích ngược cho unit test của ChatAgentService.
+     */
     public ChatAgentService(
             LLMClient llmClient,
             DocSearchService docSearchService,
             SourceFileRepository sourceFileRepository,
             ObjectMapper objectMapper
     ) {
-        this.llmClient = llmClient;
-        this.docSearchService = docSearchService;
-        this.sourceFileRepository = sourceFileRepository;
-        this.objectMapper = objectMapper;
+        this(llmClient, docSearchService, sourceFileRepository, null, null, objectMapper);
     }
 
     public String getModelName() {
@@ -72,9 +99,19 @@ public class ChatAgentService {
         }
         String effectiveCommit = resolveCommitSha(projectId, commitSha);
 
-        // 1. Tìm kiếm cơ bản từ module Search
+        // 1. Tìm kiếm cơ bản từ module Search (nếu dự án có trong MySQL nhưng Qdrant chưa index thì tự index 1 lần)
         List<DocSearchService.DocSearchResult> searchResults =
                 docSearchService.timTrongTaiLieu(projectId, effectiveCommit, question.trim(), 5);
+
+        if ((searchResults == null || searchResults.isEmpty())
+                && indexingService != null
+                && documentSource != null
+                && !documentSource.loadDocuments(projectId, effectiveCommit).isEmpty()) {
+            log.info("Dự án projectId={} (commit={}) chưa có vector trong Qdrant, tự động lập chỉ mục trước khi hỏi đáp.",
+                    projectId, effectiveCommit);
+            indexingService.indexProject(projectId, effectiveCommit);
+            searchResults = docSearchService.timTrongTaiLieu(projectId, effectiveCommit, question.trim(), 5);
+        }
 
         if (searchResults == null || searchResults.isEmpty()) {
             return new ChatResponse(NOT_FOUND_MSG, List.of(), false);
@@ -164,6 +201,12 @@ public class ChatAgentService {
     private String resolveCommitSha(Long projectId, String commitSha) {
         if (commitSha != null && !commitSha.isBlank()) {
             return commitSha.trim();
+        }
+        if (projectId != null && documentSource != null) {
+            Optional<String> fromProject = documentSource.resolveLatestCommitSha(projectId);
+            if (fromProject.isPresent() && !fromProject.get().isBlank()) {
+                return fromProject.get().trim();
+            }
         }
         if (projectId != null && sourceFileRepository != null) {
             return sourceFileRepository.findLatestCommitShaByProjectId(projectId)

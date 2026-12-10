@@ -2,6 +2,8 @@ package com.example.docsportal.ai;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
@@ -9,10 +11,15 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Component
 public class GeminiLLMClient implements LLMClient {
+
+    private static final Logger log = LoggerFactory.getLogger(GeminiLLMClient.class);
+    public static final String DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+    private static final String PLACEHOLDER_API_KEY = "your-llm-api-key-here";
 
     private final RestClient restClient;
     private final ObjectMapper objectMapper;
@@ -22,14 +29,27 @@ public class GeminiLLMClient implements LLMClient {
     public GeminiLLMClient(
             ObjectMapper objectMapper,
             @Value("${llm.api-key:}") String apiKey,
-            @Value("${llm.model:gemini-3.5-flash-lite}") String model
+            @Value("${llm.model:" + DEFAULT_GEMINI_MODEL + "}") String model
     ) {
         this.objectMapper = objectMapper;
         this.apiKey = apiKey == null ? "" : apiKey.trim();
-        this.model = model;
-      this.restClient = RestClient.builder()
+        this.model = normalizeGeminiModel(model);
+        this.restClient = RestClient.builder()
                 .baseUrl("https://generativelanguage.googleapis.com/v1beta")
                 .build();
+    }
+
+    private static String normalizeGeminiModel(String configuredModel) {
+        if (configuredModel == null || configuredModel.isBlank()) {
+            return DEFAULT_GEMINI_MODEL;
+        }
+        String trimmed = configuredModel.trim();
+        if (trimmed.toLowerCase(Locale.ROOT).startsWith("gpt-")) {
+            log.warn("Cấu hình LLM_MODEL='{}' là tên model OpenAI nhưng hệ thống đang dùng GeminiLLMClient; tự động chuyển sang '{}'.",
+                    trimmed, DEFAULT_GEMINI_MODEL);
+            return DEFAULT_GEMINI_MODEL;
+        }
+        return trimmed;
     }
 
     @Override
@@ -39,8 +59,10 @@ public class GeminiLLMClient implements LLMClient {
 
     @Override
     public String chat(String systemPrompt, String userMessage) {
-        if (apiKey.isBlank()) {
-            throw new IllegalStateException("Chưa cấu hình biến môi trường LLM_API_KEY");
+        if (apiKey.isBlank() || PLACEHOLDER_API_KEY.equalsIgnoreCase(apiKey)) {
+            throw new IllegalStateException(
+                    "Chưa cấu hình Gemini API Key hợp lệ: hãy mở file .env, điền khóa Gemini thật vào LLM_API_KEY rồi khởi động lại Backend."
+            );
         }
 
         Map<String, Object> body = Map.of(
@@ -74,7 +96,7 @@ public class GeminiLLMClient implements LLMClient {
                     }
                 }
                 throw new IllegalStateException(
-                        "Lỗi gọi Gemini API (HTTP " + code + "): " + e.getResponseBodyAsString(), e
+                        "Lỗi gọi Gemini API với model '" + model + "' (HTTP " + code + "): " + e.getResponseBodyAsString(), e
                 );
             }
         }

@@ -4,6 +4,8 @@ import com.example.docsportal.ai.ChatAgentService;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -12,6 +14,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api")
@@ -89,5 +92,17 @@ public class ChatController {
                 chatAgentService.getModelName(),
                 chatAgentService.getPromptVersion()
         );
+    }
+
+    @ExceptionHandler(IllegalArgumentException.class)
+    public ResponseEntity<Map<String, String>> handleBadRequest(IllegalArgumentException ex) {
+        String msg = ex.getMessage() != null ? ex.getMessage() : "Tham số câu hỏi không hợp lệ";
+        return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of("error", msg, "message", msg));
+    }
+
+    @ExceptionHandler(IllegalStateException.class)
+    public ResponseEntity<Map<String, String>> handleChatStateError(IllegalStateException ex) {
+        String msg = ex.getMessage() != null ? ex.getMessage() : "Lỗi cấu hình hoặc kết nối dịch vụ AI/Vector DB";
+        return ResponseEntity.status(HttpStatus.BAD_GATEWAY).body(Map.of("error", msg, "message", msg));
     }
 }

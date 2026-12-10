@@ -4,6 +4,8 @@ server:
 spring:
   application:
     name: docs-portal
+  config:
+    import: optional:file:.env[.properties],optional:file:../.env[.properties]
 
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/docs_portal?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
@@ -29,10 +31,10 @@ group21:
   poll-interval-ms: 4000
   poll-timeout-ms: 120000
 
-# Cấu hình LLM
+# Cấu hình LLM (Google Gemini API)
 llm:
   api-key: ${LLM_API_KEY:}
-  model: ${LLM_MODEL:gpt-4o-mini}
+  model: ${LLM_MODEL:gemini-3.5-flash-lite}
 
 # Cấu hình Qdrant Vector DB
 qdrant:
