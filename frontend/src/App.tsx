@@ -1,6 +1,7 @@
 import { NavLink, Route, Routes } from 'react-router-dom';
 import BearMascot from './components/BearMascot';
 import { AnalyzeProvider } from './context/AnalyzeContext';
+import { ChatSessionProvider } from './context/ChatSessionContext';
 import { CodeViewerProvider } from './context/CodeViewerContext';
 import HomePage from './pages/HomePage';
 import DocsPage from './pages/DocsPage';
@@ -16,8 +17,9 @@ export default function App() {
 
   return (
     <AnalyzeProvider>
-      <CodeViewerProvider>
-        <div className="app-shell">
+      <ChatSessionProvider>
+        <CodeViewerProvider>
+          <div className="app-shell">
         <nav className="app-nav">
           <NavLink to="/" className="app-brand">
             Docs Portal
@@ -48,9 +50,10 @@ export default function App() {
           </Routes>
         </main>
 
-          <BearMascot />
-        </div>
-      </CodeViewerProvider>
+            <BearMascot />
+          </div>
+        </CodeViewerProvider>
+      </ChatSessionProvider>
     </AnalyzeProvider>
   );
 }

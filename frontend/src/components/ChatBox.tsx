@@ -27,6 +27,10 @@ export interface ChatBoxProps {
   onProjectChange?: (projectId: string) => void;
   /** Danh sách tin nhắn trong phiên chat */
   messages: ChatMessageItem[];
+  /** Nội dung ô nhập được đồng bộ từ bên ngoài để không mất khi chuyển tab (tùy chọn) */
+  draftValue?: string;
+  /** Callback cập nhật nội dung ô nhập (tùy chọn) */
+  onDraftChange?: (draft: string) => void;
   /** Trạng thái đang chờ phản hồi */
   isLoading?: boolean;
   /** Thông báo lỗi thân thiện nếu gọi API thất bại */
@@ -35,6 +39,8 @@ export interface ChatBoxProps {
   onDismissError?: () => void;
   /** Callback gửi lại câu hỏi bị lỗi gần nhất */
   onRetryLast?: () => void;
+  /** Callback xóa lịch sử hội thoại hiện tại (tùy chọn) */
+  onClearMessages?: () => void;
   /** Callback gửi câu hỏi mới */
   onSendMessage: (message: string) => void;
   /** Callback khi người dùng bấm vào trích dẫn [file:start-end] trong câu trả lời */
@@ -118,15 +124,20 @@ export default function ChatBox({
   projects = [],
   onProjectChange,
   messages,
+  draftValue,
+  onDraftChange,
   isLoading = false,
   error = null,
   onDismissError,
   onRetryLast,
+  onClearMessages,
   onSendMessage,
   onCitationClick,
   quickPrompts = [],
 }: ChatBoxProps) {
-  const [draft, setDraft] = useState('');
+  const [localDraft, setLocalDraft] = useState('');
+  const draft = draftValue !== undefined ? draftValue : localDraft;
+  const setDraft = onDraftChange ?? setLocalDraft;
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -190,9 +201,23 @@ export default function ChatBox({
             )}
           </div>
         </div>
-        <span className={`chat-box__mode-badge${isLoading ? ' is-loading' : ''}`}>
-          {isLoading ? 'Đang trả lời...' : 'Kết nối Backend API'}
-        </span>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          {onClearMessages && (
+            <button
+              type="button"
+              onClick={onClearMessages}
+              disabled={isLoading}
+              className="chat-error-banner__btn"
+              style={{ fontSize: '12px', padding: '4px 10px' }}
+              title="Xóa cuộc hội thoại hiện tại của dự án này"
+            >
+              Xóa hội thoại
+            </button>
+          )}
+          <span className={`chat-box__mode-badge${isLoading ? ' is-loading' : ''}`}>
+            {isLoading ? 'Đang trả lời...' : 'Kết nối Backend API'}
+          </span>
+        </div>
       </header>
 
       <div className="chat-box__messages" role="log" aria-live="polite">
