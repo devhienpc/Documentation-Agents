@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, analyzeViaBackend, fetchJob } from '../api/client';
+import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import type { JobResultData } from '../types/docs';
 
 export type AnalyzePhase = 'idle' | 'processing' | 'done' | 'error';
@@ -39,6 +40,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * hủy khi người dùng bấm Hủy hoặc rời trang. Có fallback sang dữ liệu mẫu.
  */
 export function useAnalyzeJob() {
+  const shared = useOptionalAnalyzeContext();
   const [state, setState] = useState<AnalyzeState>(INITIAL_STATE);
   const controllerRef = useRef<AbortController | null>(null);
 
@@ -114,6 +116,15 @@ export function useAnalyzeJob() {
       setState({ phase: 'error', repoUrl, branch, error: err, usingMock: false });
     }
   }, []);
+
+  if (shared) {
+    return {
+      state: shared.state,
+      start: shared.start,
+      cancel: shared.cancel,
+      reset: shared.reset,
+    };
+  }
 
   return { state, start, cancel, reset };
 }

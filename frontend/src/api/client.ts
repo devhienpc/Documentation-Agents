@@ -69,7 +69,10 @@ async function request<T>(base: string, path: string, options: RequestInit): Pro
       throw new ApiError('auth', 'Khóa API không hợp lệ hoặc bị thiếu.', response.status);
     }
     if (response.status === 404) {
-      throw new ApiError('not_found', 'Không tìm thấy endpoint phân tích.', response.status);
+      const msg = path.includes('analyze') || path.includes('/jobs/')
+        ? 'Không tìm thấy endpoint phân tích.'
+        : `Không tìm thấy dữ liệu tại ${path} (HTTP 404).`;
+      throw new ApiError('not_found', msg, response.status);
     }
     throw new ApiError(
       'http',

@@ -5,6 +5,7 @@ import { fetchCodeSnippet } from '../api/codeApi';
 import CodeViewer from '../components/CodeViewer';
 import DocTree, { type DocTreeItem } from '../components/DocTree';
 import MarkdownView from '../components/MarkdownView';
+import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import { MOCK_LARGE_JOB_RESULT, getMockSourceCode } from '../data/mockDocsData';
 import {
   normalizeSpecs,
@@ -69,17 +70,24 @@ const MOCK_DRIFT_WARNING = {
  * Trang xem tài liệu kỹ thuật:
  */
 export default function DocsPage({ openCode, initialData: initialDataProp }: DocsPageProps) {
-  // Kết quả phân tích được HomePage truyền qua router state khi bấm "Mở tài liệu"
+  // Kết quả phân tích được HomePage truyền qua router state hoặc được giữ bền vững trong AnalyzeContext khi chuyển tab
   const location = useLocation();
+  const analyzeCtx = useOptionalAnalyzeContext();
   const navResult = (location.state as { jobResult?: JobResultData } | null)?.jobResult;
   // /docs?demo=large: nạp bộ ~26 tài liệu mẫu để kiểm thử (không ảnh hưởng chế độ chạy thật)
   const isDemo = new URLSearchParams(location.search).get('demo') === 'large';
-  const initialData = initialDataProp ?? navResult ?? (isDemo ? MOCK_LARGE_JOB_RESULT : undefined);
+  const contextResult = !isDemo ? analyzeCtx?.state.result : undefined;
+  const initialData =
+    initialDataProp ?? navResult ?? (isDemo ? MOCK_LARGE_JOB_RESULT : contextResult);
   const [jobData, setJobData] = useState<JobResultData>(initialData ?? EMPTY_JOB_RESULT);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [selectedDocId, setSelectedDocId] = useState<string>(
-    (initialData ?? EMPTY_JOB_RESULT).documents[0]?.doc_id ?? ''
-  );
+  const [selectedDocId, setSelectedDocId] = useState<string>(() => {
+    const docs = (initialData ?? EMPTY_JOB_RESULT).documents;
+    if (!isDemo && analyzeCtx?.selectedDocId && docs.some((d) => d.doc_id === analyzeCtx.selectedDocId)) {
+      return analyzeCtx.selectedDocId;
+    }
+    return docs[0]?.doc_id ?? '';
+  });
   const [activeCodeTarget, setActiveCodeTarget] = useState<ActiveCodeTarget | null>(null);
   const [codeScrollKey, setCodeScrollKey] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
@@ -98,6 +106,9 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   const handleSelectDoc = useCallback(
     (docId: string) => {
       setSelectedDocId(docId);
+      if (!isDemo) {
+        analyzeCtx?.setSelectedDocId(docId);
+      }
       setShowAllSources(false);
       if (isDemo) {
         setIsSwitchingDoc(true);
@@ -105,7 +116,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
         switchTimerRef.current = window.setTimeout(() => setIsSwitchingDoc(false), 250);
       }
     },
-    [isDemo]
+    [analyzeCtx, isDemo]
   );
 
   useEffect(() => {
@@ -124,13 +135,29 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   }, []);
 
   useEffect(() => {
+    if (navResult && !isDemo) {
+      analyzeCtx?.setExternalResult(navResult);
+    }
+  }, [analyzeCtx, isDemo, navResult]);
+
+  useEffect(() => {
     if (initialData) {
       setJobData(initialData);
-      setSelectedDocId((prev) =>
-        initialData.documents.some((doc) => doc.doc_id === prev)
-          ? prev
-          : initialData.documents[0]?.doc_id ?? ''
-      );
+      setIsFetching(false);
+      setLoadError(null);
+      setSelectedDocId((prev) => {
+        if (initialData.documents.some((doc) => doc.doc_id === prev)) {
+          return prev;
+        }
+        if (
+          !isDemo &&
+          analyzeCtx?.selectedDocId &&
+          initialData.documents.some((doc) => doc.doc_id === analyzeCtx.selectedDocId)
+        ) {
+          return analyzeCtx.selectedDocId;
+        }
+        return initialData.documents[0]?.doc_id ?? '';
+      });
       return;
     }
 
@@ -142,6 +169,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
         if (!cancelled && data && Array.isArray(data.documents) && data.documents.length > 0) {
           setJobData(data);
           setSelectedDocId(data.documents[0].doc_id);
+          analyzeCtx?.setExternalResult(data);
         }
       })
       .catch((err) => {
@@ -160,7 +188,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     return () => {
       cancelled = true;
     };
-  }, [initialData]);
+  }, [analyzeCtx, initialData, isDemo]);
 
   const treeItems: DocTreeItem[] = useMemo(
     () =>
@@ -705,6 +733,14 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
               <div className="docs-empty-state">
                 {loadError ? (
                   <p style={{ color: '#dc2626', fontWeight: 500 }}>{loadError}</p>
+                ) : jobData.documents.length === 0 ? (
+                  <p>
+                    Chưa có dự án nào được phân tích. Hãy vào{' '}
+                    <Link to="/" style={{ color: '#2563eb', fontWeight: 600 }}>
+                      Trang chủ
+                    </Link>{' '}
+                    để dán link GitHub và bấm Phân tích.
+                  </p>
                 ) : (
                   <p>Chọn một tài liệu từ cây thư mục bên trái để xem nội dung.</p>
                 )}

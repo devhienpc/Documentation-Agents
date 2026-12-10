@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { describeError } from '../api/client';
+import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import { useAnalyzeJob } from '../hooks/useAnalyzeJob';
 
 const BRANCHES = ['main', 'master', 'develop'] as const;
@@ -29,10 +30,16 @@ function formatRepoLabel(url?: string): string {
  */
 export default function HomePage() {
   const navigate = useNavigate();
+  const analyzeCtx = useOptionalAnalyzeContext();
   const { state, start, cancel, reset } = useAnalyzeJob();
-  const [repoUrl, setRepoUrl] = useState('');
-  const [branch, setBranch] = useState<string>('main');
+  const [localRepoUrl, setLocalRepoUrl] = useState('');
+  const [localBranch, setLocalBranch] = useState<string>('main');
   const [urlError, setUrlError] = useState<string | null>(null);
+
+  const repoUrl = analyzeCtx ? analyzeCtx.repoUrlInput : localRepoUrl;
+  const setRepoUrl = analyzeCtx ? analyzeCtx.setRepoUrlInput : setLocalRepoUrl;
+  const branch = analyzeCtx ? analyzeCtx.branchInput : localBranch;
+  const setBranch = analyzeCtx ? analyzeCtx.setBranchInput : setLocalBranch;
 
   const isProcessing = state.phase === 'processing';
 

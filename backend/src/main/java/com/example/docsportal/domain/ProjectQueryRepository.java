@@ -220,4 +220,52 @@ public class ProjectQueryRepository {
 
         return rows.stream().findFirst();
     }
+
+    /**
+     * Tìm dự án mới nhất đã có tài liệu trong DB để trang Tài liệu tự động nạp lại khi chuyển tab hoặc tải lại trang.
+     */
+    public Optional<ProjectRow> findLatestProjectWithDocs() {
+        String sql = """
+            SELECT p.id, p.name, p.repo_url,
+                   p.latest_commit_sha, p.last_job_id, p.status
+            FROM projects p
+            WHERE EXISTS (SELECT 1 FROM documents d WHERE d.project_id = p.id)
+            ORDER BY p.updated_at DESC, p.id DESC
+            LIMIT 1
+            """;
+        var rows = jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new ProjectRow(
+                        rs.getLong("id"),
+                        rs.getString("name"),
+                        rs.getString("repo_url"),
+                        rs.getString("latest_commit_sha"),
+                        rs.getString("last_job_id"),
+                        rs.getString("status")
+                )
+        );
+        if (!rows.isEmpty()) {
+            return Optional.of(rows.get(0));
+        }
+
+        String fallbackSql = """
+            SELECT id, name, repo_url,
+                   latest_commit_sha, last_job_id, status
+            FROM projects
+            ORDER BY updated_at DESC, id DESC
+            LIMIT 1
+            """;
+        var fallbackRows = jdbcTemplate.query(
+                fallbackSql,
+                (rs, rowNum) -> new ProjectRow(
+                        rs.getLong("id"),
+                        rs.getString("name"),
+                        rs.getString("repo_url"),
+                        rs.getString("latest_commit_sha"),
+                        rs.getString("last_job_id"),
+                        rs.getString("status")
+                )
+        );
+        return fallbackRows.stream().findFirst();
+    }
 }
