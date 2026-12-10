@@ -176,7 +176,7 @@ export default function ChatBox({
     <section className="chat-box" aria-label="Khung hỏi đáp mã nguồn">
       <header className="chat-box__header">
         <div>
-          <h2 className="chat-box__title">Hỏi đáp mã nguồn</h2>
+          <h2 className="chat-box__title">Bear AI</h2>
           <div className="chat-box__subtitle">
             {projects.length > 0 && onProjectChange ? (
               <label className="chat-box__project-picker">
