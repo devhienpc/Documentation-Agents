@@ -1,12 +1,12 @@
 package com.example.docsportal.ingestion;
 
 import com.example.docsportal.domain.IngestionRepository;
+import com.example.docsportal.domain.ProjectStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 
-// Quản lý tìm hoặc tạo bản ghi project theo repo_url trước khi nạp dữ liệu.
 @Service
 public class ProjectService {
 
@@ -18,25 +18,41 @@ public class ProjectService {
 
     @Transactional
     public Long findOrCreateProjectId(String repoUrl, String projectName) {
+        return findOrCreateProjectId(repoUrl, projectName, "main", null);
+    }
+
+    @Transactional
+    public Long findOrCreateProjectId(
+            String repoUrl,
+            String projectName,
+            String branch,
+            Long createdBy
+    ) {
         if (repoUrl == null || repoUrl.isBlank()) {
             throw new IllegalArgumentException("repoUrl không được để trống");
         }
         String normalizedUrl = repoUrl.trim();
-
-        Long existingId = ingestionRepository.findProjectIdByRepoUrl(normalizedUrl);
-        if (existingId != null) {
-            return existingId;
-        }
-
+        String normalizedBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
         String resolvedName = (projectName != null && !projectName.isBlank())
                 ? projectName.trim()
                 : extractNameFromUrl(normalizedUrl);
 
-        ingestionRepository.insertProject(normalizedUrl, resolvedName);
+        Long existingId = ingestionRepository.findProjectIdByRepoUrlAndBranch(normalizedUrl, normalizedBranch);
+        if (existingId != null) {
+            if (projectName != null && !projectName.isBlank()) {
+                ingestionRepository.updateProjectDisplayName(existingId, resolvedName);
+            }
+            ingestionRepository.updateProjectStatus(existingId, ProjectStatus.ANALYZING);
+            return existingId;
+        }
 
-        Long createdId = ingestionRepository.findProjectIdByRepoUrl(normalizedUrl);
+        ingestionRepository.insertProject(normalizedUrl, resolvedName, normalizedBranch, createdBy);
+
+        Long createdId = ingestionRepository.findProjectIdByRepoUrlAndBranch(normalizedUrl, normalizedBranch);
         if (createdId == null) {
-            throw new IllegalStateException("Không thể lấy id project sau khi tạo cho repo_url=" + normalizedUrl);
+            throw new IllegalStateException(
+                    "Không thể lấy id project sau khi tạo cho repo_url=" + normalizedUrl + ", branch=" + normalizedBranch
+            );
         }
         return createdId;
     }
