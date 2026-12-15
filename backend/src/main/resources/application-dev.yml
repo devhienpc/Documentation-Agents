@@ -1,0 +1,16 @@
+app:
+  dev-seed:
+    enabled: true
+    users:
+      - username: dev_viewer
+        email: dev_viewer@local.test
+        password: Viewer@123
+        role: VIEWER
+      - username: dev_user
+        email: dev_user@local.test
+        password: Dev@123
+        role: DEV
+      - username: dev_admin
+        email: dev_admin@local.test
+        password: Admin@123
+        role: ADMIN
