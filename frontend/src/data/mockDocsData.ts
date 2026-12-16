@@ -1,4 +1,5 @@
-import type { JobResultData } from '../types/docs';
+import type { DocumentData, DriftAlert, JobResultData } from '../types/docs';
+import type { LibraryProject } from './mockLibraryData';
 
 /**
  * Dữ liệu mẫu bám sát cấu trúc JSON của Nhóm 2.1 để hiển thị giao diện
@@ -475,4 +476,180 @@ export function getMockSourceCode(filePath: string): string {
     }
   }
   return lines.join('\n');
+}
+
+/**
+ * Dữ liệu giả cảnh báo Doc-Drift cho 3 tài liệu của TodoAppCloud theo cấu trúc `mock-2.1/result_1.json`
+ * (sẵn sàng thay bằng endpoint GET /api/projects/:projectId/drift-alerts).
+ */
+export const MOCK_DRIFT_ALERTS: DriftAlert[] = [
+  {
+    docId: 'doc_fn_src_api_client_get_token',
+    docPath: 'functions/src/api/client.js/getToken.md',
+    isStale: true,
+    reason:
+      'Commit 7f3a91c4 (main) đã bổ sung kiểm tra hết hạn token trước khi đọc localStorage trong getToken tại src/api/client.js:4-6.',
+    detectedAt: '2 giờ trước',
+    filePath: 'src/api/client.js',
+    startLine: 4,
+    endLine: 6,
+  },
+  {
+    docId: 'doc_fn_src_api_client_save_auth',
+    docPath: 'functions/src/api/client.js/saveAuth.md',
+    isStale: true,
+    reason:
+      'Hàm saveAuth tại src/api/client.js:43-46 vừa cập nhật lưu thêm trường refreshToken vào localStorage.',
+    detectedAt: '5 giờ trước',
+    filePath: 'src/api/client.js',
+    startLine: 43,
+    endLine: 46,
+  },
+  {
+    docId: 'doc_fn_server_routes_auth_post_api_auth_login',
+    docPath: 'functions/server/routes/auth.js/POST_api_auth_login.md',
+    isStale: true,
+    reason:
+      'Endpoint POST /api/auth/login tại server/routes/auth.js:55-81 đã cập nhật logic kiểm tra mật khẩu và thông báo lỗi.',
+    detectedAt: '1 ngày trước',
+    filePath: 'server/routes/auth.js',
+    startLine: 55,
+    endLine: 81,
+  },
+];
+
+const MOCK_LARGE_DRIFT_ALERTS: DriftAlert[] = [
+  {
+    docId: 'doc_server_routes_auth',
+    docPath: 'modules/server/routes/auth.md',
+    isStale: true,
+    reason:
+      'Commit 7f3a91c4 (main) đã cập nhật logic kiểm tra mật khẩu trong POST /login tại server/routes/auth.js:55-81.',
+    detectedAt: '2 giờ trước',
+    filePath: 'server/routes/auth.js',
+    startLine: 55,
+    endLine: 81,
+  },
+  {
+    docId: 'doc_server_routes_tasks',
+    docPath: 'modules/server/routes/tasks.md',
+    isStale: true,
+    reason:
+      'Thay đổi schema phân trang và bộ lọc query trong GET /tasks tại server/routes/tasks.js:10-34.',
+    detectedAt: '5 giờ trước',
+    filePath: 'server/routes/tasks.js',
+    startLine: 10,
+    endLine: 34,
+  },
+  {
+    docId: 'doc_server_controllers_userController',
+    docPath: 'modules/server/controllers/userController.md',
+    isStale: true,
+    reason:
+      'Hàm updateProfile bổ sung trường avatarUrl chưa được cập nhật vào đặc tả tài liệu.',
+    detectedAt: '1 ngày trước',
+    filePath: 'server/controllers/userController.js',
+    startLine: 30,
+    endLine: 45,
+  },
+];
+
+/**
+ * Lấy danh sách cảnh báo Doc-Drift mẫu theo projectId (khớp với staleCount trên LibraryPage).
+ * Tự động khớp theo bộ tài liệu đang hiển thị (dữ liệu `mock-2.1/result_1.json` hoặc bộ fallback nội bộ).
+ */
+export function getMockDriftAlertsForProject(
+  projectId?: string,
+  documents?: DocumentData[]
+): DriftAlert[] {
+  if (!projectId || projectId === '1') {
+    const hasMock21TodoDocs = documents?.some(
+      (doc) =>
+        doc.doc_id === 'doc_fn_src_api_client_get_token' ||
+        doc.path === 'functions/src/api/client.js/getToken.md'
+    );
+    if (hasMock21TodoDocs) {
+      return MOCK_DRIFT_ALERTS;
+    }
+    const hasLargeMockDocs = documents?.some(
+      (doc) =>
+        doc.doc_id === 'doc_server_routes_auth' ||
+        doc.path === 'modules/server/routes/auth.md'
+    );
+    return hasLargeMockDocs ? MOCK_LARGE_DRIFT_ALERTS : MOCK_DRIFT_ALERTS;
+  }
+  if (projectId === '3') {
+    return [
+      {
+        docId: 'doc_server_routes_auth',
+        docPath: 'modules/server/routes/auth.md',
+        isStale: true,
+        reason: 'Endpoint /login trên gateway vừa bổ sung kiểm tra rate-limit mới.',
+        detectedAt: '3 giờ trước',
+        filePath: 'server/routes/auth.js',
+        startLine: 55,
+        endLine: 81,
+      },
+      {
+        docId: 'doc_server_routes_tasks',
+        docPath: 'modules/server/routes/tasks.md',
+        isStale: true,
+        reason: 'Schema phản hồi của GET /tasks thay đổi trường pagination.',
+        detectedAt: '6 giờ trước',
+        filePath: 'server/routes/tasks.js',
+        startLine: 10,
+        endLine: 34,
+      },
+      {
+        docId: 'doc_server_routes_users',
+        docPath: 'modules/server/routes/users.md',
+        isStale: true,
+        reason: 'PATCH /users/me bổ sung validate số điện thoại ở middleware.',
+        detectedAt: '1 ngày trước',
+        filePath: 'server/routes/users.js',
+        startLine: 10,
+        endLine: 25,
+      },
+      {
+        docId: 'doc_server_controllers_order',
+        docPath: 'modules/server/routes/projects.md',
+        isStale: true,
+        reason: 'POST /projects cập nhật payload trạng thái đơn hàng.',
+        detectedAt: '1 ngày trước',
+        filePath: 'server/routes/projects.js',
+        startLine: 10,
+        endLine: 25,
+      },
+      {
+        docId: 'doc_server_middlewares_rateLimiter',
+        docPath: 'modules/server/middlewares/rateLimiter.md',
+        isStale: true,
+        reason: 'Ngưỡng giới hạn request từ IP thay đổi từ 60 lên 120 req/phút.',
+        detectedAt: '2 ngày trước',
+        filePath: 'server/middlewares/rateLimiter.js',
+        startLine: 10,
+        endLine: 25,
+      },
+    ];
+  }
+  return [];
+}
+
+/**
+ * Tạo dữ liệu tài liệu mẫu đầy đủ, đồng bộ 100% metadata (repo, branch, commit_sha)
+ * của dự án được chọn từ LibraryPage.
+ */
+export function buildMockJobResultForProject(project: LibraryProject): JobResultData {
+  const base =
+    project.projectId === '1' || project.projectId === '3'
+      ? MOCK_LARGE_JOB_RESULT
+      : MOCK_JOB_RESULT;
+  return {
+    ...base,
+    job_id: `job-project-${project.projectId}`,
+    status: 'done',
+    commit_sha: project.commitSha,
+    repo_url: project.repoUrl,
+    branch: project.branch,
+  };
 }

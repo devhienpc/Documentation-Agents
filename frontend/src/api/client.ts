@@ -1,7 +1,21 @@
 import type { JobResultData } from '../types/docs';
+import {
+  clearAuthSession,
+  getAuthToken,
+  saveRedirectPath,
+  UNAUTHORIZED_EVENT,
+  type AuthSession,
+} from '../utils/authStorage';
 
 const ENV_API_URL: string | undefined = import.meta.env.VITE_API_URL;
 const ENV_API_KEY: string | undefined = import.meta.env.VITE_API_KEY;
+const ENV_MOCK_AUTH: string | undefined = import.meta.env.VITE_MOCK_AUTH;
+const ENV_ENABLE_MOCK_AUTH: string | undefined = import.meta.env.VITE_ENABLE_MOCK_AUTH;
+
+/** Bật chế độ Mock Login trong môi trường dev hoặc khi không tắt qua VITE_ENABLE_MOCK_AUTH=false */
+export const IS_MOCK_AUTH_ENABLED: boolean =
+  ENV_ENABLE_MOCK_AUTH !== 'false' &&
+  (ENV_ENABLE_MOCK_AUTH === 'true' || ENV_MOCK_AUTH === 'true' || import.meta.env.DEV);
 
 /** URL backend Spring Boot dùng cho các API của portal. */
 const BASE_URL = ENV_API_URL || 'http://localhost:8080';
@@ -48,14 +62,20 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 }
 
 async function request<T>(base: string, path: string, options: RequestInit): Promise<T> {
+  const token = getAuthToken();
+  const headers = new Headers(options.headers);
+  if (!headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, {
       ...options,
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
+      headers,
     });
   } catch (err) {
     if (err instanceof DOMException && err.name === 'AbortError') {
@@ -65,7 +85,26 @@ async function request<T>(base: string, path: string, options: RequestInit): Pro
   }
 
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 401) {
+      const isLoginRequest = path.includes('/auth/login');
+      if (!isLoginRequest) {
+        clearAuthSession();
+        if (typeof window !== 'undefined') {
+          const currentPath = `${window.location.pathname}${window.location.search}`;
+          saveRedirectPath(currentPath);
+          window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+          if (!window.location.pathname.startsWith('/login')) {
+            const target =
+              currentPath && !currentPath.startsWith('/login')
+                ? `/login?redirect=${encodeURIComponent(currentPath)}`
+                : '/login';
+            window.location.assign(target);
+          }
+        }
+      }
+      throw new ApiError('auth', 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.', 401);
+    }
+    if (response.status === 403) {
       throw new ApiError('auth', 'Khóa API không hợp lệ hoặc bị thiếu.', response.status);
     }
     if (response.status === 404) {
@@ -140,6 +179,99 @@ export function fetchJob(jobId: string, signal?: AbortSignal): Promise<JobRespon
       signal,
     }
   );
+}
+
+/**
+ * Tài khoản dev mẫu cho chế độ Mock Login khi backend Auth của Vy chưa chạy.
+ */
+export const MOCK_DEV_ACCOUNT = {
+  username: 'dev@docsportal.local',
+  password: 'dev123',
+  name: 'minh sang',
+  role: 'Developer',
+} as const;
+
+interface LoginApiResponse {
+  token?: string;
+  accessToken?: string;
+  user?: { name?: string; username?: string; role?: string };
+  name?: string;
+  role?: string;
+}
+
+/**
+ * Đăng nhập:
+ * - Nếu VITE_MOCK_AUTH=true, dùng thẳng tài khoản dev mẫu.
+ * - Mặc định thử gọi POST /api/auth/login; nếu backend chưa có endpoint hoặc chưa chạy
+ *   (network/404), tự động fallback sang Mock Login với tài khoản dev mẫu.
+ */
+export async function loginRequest(
+  identifier: string,
+  password: string
+): Promise<AuthSession> {
+  const trimmedId = identifier.trim();
+  const trimmedPass = password.trim();
+
+  if (!trimmedId || !trimmedPass) {
+    throw new ApiError('auth', 'Vui lòng nhập đầy đủ email/tên đăng nhập và mật khẩu.', 400);
+  }
+
+  const runMockLogin = (): AuthSession => {
+    if (!IS_MOCK_AUTH_ENABLED) {
+      throw new ApiError('auth', 'Không kết nối được tới máy chủ xác thực.', 503);
+    }
+    const isValidMock =
+      (trimmedId === MOCK_DEV_ACCOUNT.username || trimmedId === 'dev') &&
+      trimmedPass === MOCK_DEV_ACCOUNT.password;
+    if (!isValidMock) {
+      throw new ApiError(
+        'auth',
+        `Sai thông tin đăng nhập. (Tài khoản dev mẫu: ${MOCK_DEV_ACCOUNT.username} / ${MOCK_DEV_ACCOUNT.password})`,
+        401
+      );
+    }
+    return {
+      token: 'mock-jwt-token-docs-portal-dev',
+      user: {
+        name: MOCK_DEV_ACCOUNT.name,
+        role: MOCK_DEV_ACCOUNT.role,
+      },
+    };
+  };
+
+  if (ENV_MOCK_AUTH === 'true' || ENV_ENABLE_MOCK_AUTH === 'true') {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return runMockLogin();
+  }
+
+  try {
+    const data = await request<LoginApiResponse>(BASE_URL, '/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({
+        username: trimmedId,
+        email: trimmedId,
+        password: trimmedPass,
+      }),
+    });
+
+    const token = data.token ?? data.accessToken;
+    if (!token) {
+      throw new ApiError('auth', 'Máy chủ không trả về token xác thực.', 500);
+    }
+
+    return {
+      token,
+      user: {
+        name: data.user?.name ?? data.user?.username ?? data.name ?? trimmedId,
+        role: data.user?.role ?? data.role ?? 'Member',
+      },
+    };
+  } catch (err) {
+    if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'not_found')) {
+      return runMockLogin();
+    }
+    throw err;
+  }
 }
 
 /**
