@@ -1,4 +1,4 @@
-package com.example.docsportal.auth;
+package com.example.docsportal.domain;
 
 import java.util.Locale;
 

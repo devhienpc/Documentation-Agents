@@ -1,6 +1,7 @@
 package com.example.docsportal.auth;
 
 import com.example.docsportal.domain.UserRepository;
+import com.example.docsportal.domain.UserRole;
 import lombok.Getter;
 import lombok.Setter;
 import org.slf4j.Logger;

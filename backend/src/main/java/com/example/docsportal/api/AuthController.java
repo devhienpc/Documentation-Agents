@@ -1,16 +1,24 @@
 package com.example.docsportal.api;
 
+import com.example.docsportal.auth.UserManagementService;
 import com.example.docsportal.dto.UserRecord;
 import com.example.docsportal.domain.UserRepository;
+import com.example.docsportal.dto.RegisterUserRequest;
+import com.example.docsportal.dto.UpdateProfileRequest;
+import com.example.docsportal.dto.UserResponse;
 import com.example.docsportal.security.JwtService;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -21,15 +29,18 @@ import java.util.Map;
 public class AuthController {
 
     private final UserRepository userRepository;
+    private final UserManagementService userManagementService;
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
 
     public AuthController(
             UserRepository userRepository,
+            UserManagementService userManagementService,
             PasswordEncoder passwordEncoder,
             JwtService jwtService
     ) {
         this.userRepository = userRepository;
+        this.userManagementService = userManagementService;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
     }
@@ -44,6 +55,12 @@ public class AuthController {
             if (email != null && !email.isBlank()) return email.trim();
             return "";
         }
+    }
+
+    @PostMapping("/auth/register")
+    @ResponseStatus(HttpStatus.CREATED)
+    public UserResponse register(@Valid @RequestBody RegisterUserRequest request) {
+        return userManagementService.register(request);
     }
 
     @PostMapping("/auth/login")
@@ -75,7 +92,7 @@ public class AuthController {
     }
 
     @GetMapping("/me")
-    public Map<String, Object> me(@AuthenticationPrincipal UserRecord currentUser) {
+    public UserResponse me(@AuthenticationPrincipal UserRecord currentUser) {
         if (currentUser == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
         }
@@ -83,12 +100,26 @@ public class AuthController {
                 .filter(UserRecord::enabled)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Tài khoản không tồn tại hoặc đã bị khóa"));
 
-        return Map.of(
-                "id", fresh.id(),
-                "username", fresh.username(),
-                "email", fresh.email() != null ? fresh.email() : "",
-                "role", fresh.role().name(),
-                "enabled", fresh.enabled()
-        );
+        return UserResponse.fromRecord(fresh);
+    }
+
+    @PatchMapping("/me")
+    public UserResponse updateMe(
+            @AuthenticationPrincipal UserRecord currentUser,
+            @Valid @RequestBody UpdateProfileRequest request
+    ) {
+        if (currentUser == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        return userManagementService.updateCurrentUser(currentUser.id(), request);
+    }
+
+    @DeleteMapping("/me")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteMe(@AuthenticationPrincipal UserRecord currentUser) {
+        if (currentUser == null) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Chưa đăng nhập");
+        }
+        userManagementService.deleteCurrentUser(currentUser.id());
     }
 }

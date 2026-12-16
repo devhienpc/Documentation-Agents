@@ -1,6 +1,5 @@
 package com.example.docsportal.domain;
 
-import com.example.docsportal.auth.UserRole;
 import com.example.docsportal.dto.UserRecord;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -110,5 +109,78 @@ public class UserRepository {
                 rs.getBoolean("enabled"),
                 created
         );
+    }
+
+    public boolean existsByUsername(String username) {
+        if (username == null || username.isBlank()) {
+            return false;
+        }
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM users WHERE username = ?",
+                Integer.class,
+                username.trim()
+        );
+        return count != null && count > 0;
+    }
+
+    public boolean existsByEmail(String email) {
+        if (email == null || email.isBlank()) {
+            return false;
+        }
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM users WHERE email = ?",
+                Integer.class,
+                email.trim()
+        );
+        return count != null && count > 0;
+    }
+
+    public boolean existsByUsernameExcludingId(String username, Long excludeUserId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM users WHERE username = ? AND id <> ?",
+                Integer.class,
+                username.trim(),
+                excludeUserId
+        );
+        return count != null && count > 0;
+    }
+
+    public boolean existsByEmailExcludingId(String email, Long excludeUserId) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM users WHERE email = ? AND id <> ?",
+                Integer.class,
+                email.trim(),
+                excludeUserId
+        );
+        return count != null && count > 0;
+    }
+
+    public long countAdmins() {
+        Long count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM users WHERE UPPER(role) = 'ADMIN' AND enabled = TRUE",
+                Long.class
+        );
+        return count != null ? count : 0L;
+    }
+
+    public void updateProfile(Long userId, String username, String email) {
+        jdbcTemplate.update(
+                "UPDATE users SET username = ?, email = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                username.trim(),
+                email.trim(),
+                userId
+        );
+    }
+
+    public void updatePasswordHash(Long userId, String passwordHash) {
+        jdbcTemplate.update(
+                "UPDATE users SET password_hash = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                passwordHash,
+                userId
+        );
+    }
+
+    public int deleteById(Long userId) {
+        return jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
     }
 }

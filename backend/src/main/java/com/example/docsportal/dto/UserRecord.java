@@ -1,6 +1,6 @@
 package com.example.docsportal.dto;
 
-import com.example.docsportal.auth.UserRole;
+import com.example.docsportal.domain.UserRole;
 
 import java.time.Instant;
 
