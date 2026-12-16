@@ -2,14 +2,20 @@ package com.example.docsportal.search;
 
 import com.example.docsportal.dto.CodeMapNode;
 import com.example.docsportal.dto.DocumentDto;
+import com.example.docsportal.dto.SpecItem;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -27,6 +33,10 @@ public class SearchFacade {
     private final VectorStore vectorStore;
     private final DocumentSource documentSource;
     private final NodeSearchService nodeSearchService;
+    private final boolean expandCallsEnabled;
+    private final int expandCallsSeedTop;
+    private final double expandCallsDecay;
+    private final int expandCallsMaxExtra;
 
     public SearchFacade(
             EmbeddingService embeddingService,
@@ -34,10 +44,28 @@ public class SearchFacade {
             DocumentSource documentSource,
             NodeSearchService nodeSearchService
     ) {
+        this(embeddingService, vectorStore, documentSource, nodeSearchService, false, 3, 0.8, 3);
+    }
+
+    @Autowired
+    public SearchFacade(
+            EmbeddingService embeddingService,
+            VectorStore vectorStore,
+            DocumentSource documentSource,
+            NodeSearchService nodeSearchService,
+            @Value("${search.expand-calls.enabled:false}") boolean expandCallsEnabled,
+            @Value("${search.expand-calls.seed-top:3}") int expandCallsSeedTop,
+            @Value("${search.expand-calls.decay:0.8}") double expandCallsDecay,
+            @Value("${search.expand-calls.max-extra:3}") int expandCallsMaxExtra
+    ) {
         this.embeddingService = embeddingService;
         this.vectorStore = vectorStore;
         this.documentSource = documentSource;
         this.nodeSearchService = nodeSearchService;
+        this.expandCallsEnabled = expandCallsEnabled;
+        this.expandCallsSeedTop = expandCallsSeedTop;
+        this.expandCallsDecay = expandCallsDecay;
+        this.expandCallsMaxExtra = expandCallsMaxExtra;
     }
 
     /**
@@ -73,11 +101,13 @@ public class SearchFacade {
                 .filter(n -> n != null && n.nodeId() != null)
                 .collect(Collectors.toMap(CodeMapNode::nodeId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
 
+        List<DocumentDto> loadedDocuments = null;
         Map<String, String> docPathFallback = null;
         boolean needsDocPathFallback = vectorHits.stream()
                 .anyMatch(h -> h.chunk().docPath() == null || h.chunk().docPath().isBlank());
         if (needsDocPathFallback) {
-            docPathFallback = documentSource.loadDocuments(projectId, cleanSha).stream()
+            loadedDocuments = documentSource.loadDocuments(projectId, cleanSha);
+            docPathFallback = loadedDocuments.stream()
                     .filter(d -> d != null && d.docId() != null)
                     .collect(Collectors.toMap(
                             DocumentDto::docId,
@@ -94,29 +124,7 @@ public class SearchFacade {
                     ? c.docPath()
                     : (docPathFallback != null ? docPathFallback.getOrDefault(c.docId(), "") : "");
 
-            List<NodeRef> sourceNodes = new ArrayList<>();
-            List<String> rawNodeIds = c.sourceNodeIds() != null ? c.sourceNodeIds() : List.of();
-            for (String nodeId : rawNodeIds) {
-                if (nodeId == null || nodeId.isBlank()) {
-                    continue;
-                }
-                CodeMapNode node = nodeIndex.get(nodeId);
-                if (node == null) {
-                    log.warn("Node '{}' trong source_node_ids của tài liệu '{}' (chunk '{}') không tồn tại trong code_map [project={}, commit={}], bỏ qua khỏi sourceNodes.",
-                            nodeId, c.docId(), c.chunkId(), projectId, cleanSha);
-                    continue;
-                }
-                int startLine = node.startLine() != null ? node.startLine() : 0;
-                int endLine = node.endLine() != null ? node.endLine() : 0;
-                sourceNodes.add(new NodeRef(
-                        node.nodeId(),
-                        node.name(),
-                        node.filePath(),
-                        startLine,
-                        endLine,
-                        true
-                ));
-            }
+            List<NodeRef> sourceNodes = resolveSourceNodes(c.sourceNodeIds(), c.docId(), c.chunkId(), nodeIndex, projectId, cleanSha);
 
             results.add(new DocHit(
                     c.chunkId(),
@@ -126,10 +134,254 @@ public class SearchFacade {
                     c.specKey(),
                     c.text(),
                     hit.score(),
-                    sourceNodes
+                    sourceNodes,
+                    false
             ));
         }
+
+        if (expandCallsEnabled && expandCallsSeedTop > 0 && expandCallsMaxExtra > 0 && !results.isEmpty()) {
+            results = expandByCallGraph(projectId, cleanSha, topK, results, nodeIndex, loadedDocuments);
+        }
         return results;
+    }
+
+    private List<NodeRef> resolveSourceNodes(
+            List<String> rawNodeIds,
+            String docId,
+            String chunkId,
+            Map<String, CodeMapNode> nodeIndex,
+            Long projectId,
+            String cleanSha
+    ) {
+        List<NodeRef> sourceNodes = new ArrayList<>();
+        if (rawNodeIds == null) {
+            return sourceNodes;
+        }
+        for (String nodeId : rawNodeIds) {
+            if (nodeId == null || nodeId.isBlank()) {
+                continue;
+            }
+            CodeMapNode node = nodeIndex.get(nodeId);
+            if (node == null) {
+                log.warn("Node '{}' trong source_node_ids của tài liệu '{}' (chunk '{}') không tồn tại trong code_map [project={}, commit={}], bỏ qua khỏi sourceNodes.",
+                        nodeId, docId, chunkId, projectId, cleanSha);
+                continue;
+            }
+            int startLine = node.startLine() != null ? node.startLine() : 0;
+            int endLine = node.endLine() != null ? node.endLine() : 0;
+            sourceNodes.add(new NodeRef(
+                    node.nodeId(),
+                    node.name(),
+                    node.filePath(),
+                    startLine,
+                    endLine,
+                    true
+            ));
+        }
+        return sourceNodes;
+    }
+
+    private List<DocHit> expandByCallGraph(
+            Long projectId,
+            String cleanSha,
+            int topK,
+            List<DocHit> initialResults,
+            Map<String, CodeMapNode> nodeIndex,
+            List<DocumentDto> preloadedDocuments
+    ) {
+        Map<String, List<CallRef>> callsByCaller = documentSource.loadNodeCalls(projectId, cleanSha);
+        if (callsByCaller == null || callsByCaller.isEmpty()) {
+            return initialResults;
+        }
+
+        // Xây dựng đồ thị gọi hàm 2 chiều (chỉ lấy các lời gọi đã resolved, độ sâu 1)
+        Map<String, Set<String>> neighborsByNode = new LinkedHashMap<>();
+        for (Map.Entry<String, List<CallRef>> entry : callsByCaller.entrySet()) {
+            String callerId = entry.getKey();
+            if (callerId == null || callerId.isBlank() || entry.getValue() == null) {
+                continue;
+            }
+            for (CallRef ref : entry.getValue()) {
+                if (ref == null || !ref.resolved() || ref.calleeNodeId() == null || ref.calleeNodeId().isBlank()) {
+                    continue;
+                }
+                String calleeId = ref.calleeNodeId();
+                neighborsByNode.computeIfAbsent(callerId, ignored -> new LinkedHashSet<>()).add(calleeId);
+                neighborsByNode.computeIfAbsent(calleeId, ignored -> new LinkedHashSet<>()).add(callerId);
+            }
+        }
+        if (neighborsByNode.isEmpty()) {
+            return initialResults;
+        }
+
+        List<DocumentDto> allDocs = preloadedDocuments != null
+                ? preloadedDocuments
+                : documentSource.loadDocuments(projectId, cleanSha);
+        Map<String, DocumentDto> docById = new LinkedHashMap<>();
+        Map<String, List<DocumentDto>> docsByNodeId = new LinkedHashMap<>();
+        for (DocumentDto doc : allDocs) {
+            if (doc == null || doc.docId() == null) {
+                continue;
+            }
+            docById.put(doc.docId(), doc);
+            if (doc.sourceNodeIds() != null) {
+                for (String nodeId : doc.sourceNodeIds()) {
+                    if (nodeId != null && !nodeId.isBlank()) {
+                        docsByNodeId.computeIfAbsent(nodeId, ignored -> new ArrayList<>()).add(doc);
+                    }
+                }
+            }
+        }
+
+        Set<String> seenChunkIds = new LinkedHashSet<>();
+        Set<String> seenDocIds = new LinkedHashSet<>();
+        for (DocHit hit : initialResults) {
+            seenChunkIds.add(hit.chunkId());
+            seenDocIds.add(hit.docId());
+        }
+
+        int seedLimit = Math.min(expandCallsSeedTop, initialResults.size());
+        Map<String, Double> expandedDocScores = new LinkedHashMap<>();
+        for (int i = 0; i < seedLimit; i++) {
+            DocHit seed = initialResults.get(i);
+            double candidateScore = seed.score() * expandCallsDecay;
+            for (NodeRef nodeRef : seed.sourceNodes()) {
+                Set<String> neighborNodes = neighborsByNode.get(nodeRef.nodeId());
+                if (neighborNodes == null) {
+                    continue;
+                }
+                for (String neighborNodeId : neighborNodes) {
+                    List<DocumentDto> relatedDocs = docsByNodeId.get(neighborNodeId);
+                    if (relatedDocs == null) {
+                        continue;
+                    }
+                    for (DocumentDto doc : relatedDocs) {
+                        if (seenDocIds.contains(doc.docId())) {
+                            continue;
+                        }
+                        Double existing = expandedDocScores.get(doc.docId());
+                        if (existing == null || candidateScore > existing) {
+                            expandedDocScores.put(doc.docId(), candidateScore);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (expandedDocScores.isEmpty()) {
+            return initialResults;
+        }
+
+        // Sắp xếp tài liệu mở rộng theo điểm giảm dần và giới hạn số lượng tối đa
+        int maxTotal = topK + expandCallsMaxExtra;
+        int maxAdditional = Math.max(0, Math.min(expandCallsMaxExtra, maxTotal - initialResults.size()));
+        if (maxAdditional == 0) {
+            return initialResults;
+        }
+
+        Map<String, Chunk> representativeByDoc = selectRepresentativeChunks(projectId, cleanSha, expandedDocScores.keySet(), seenChunkIds, docById);
+        List<Map.Entry<String, Double>> sortedCandidates = expandedDocScores.entrySet().stream()
+                .sorted(Map.Entry.<String, Double>comparingByValue(Comparator.reverseOrder()))
+                .toList();
+
+        List<DocHit> merged = new ArrayList<>(initialResults);
+        int added = 0;
+        for (Map.Entry<String, Double> entry : sortedCandidates) {
+            if (added >= maxAdditional || merged.size() >= maxTotal) {
+                break;
+            }
+            String docId = entry.getKey();
+            Chunk rep = representativeByDoc.get(docId);
+            if (rep == null || seenChunkIds.contains(rep.chunkId())) {
+                continue;
+            }
+            seenChunkIds.add(rep.chunkId());
+            seenDocIds.add(docId);
+
+            DocumentDto docMeta = docById.get(docId);
+            String docPath = (rep.docPath() != null && !rep.docPath().isBlank())
+                    ? rep.docPath()
+                    : (docMeta != null && docMeta.path() != null ? docMeta.path() : "");
+            List<NodeRef> sourceNodes = resolveSourceNodes(rep.sourceNodeIds(), rep.docId(), rep.chunkId(), nodeIndex, projectId, cleanSha);
+            merged.add(new DocHit(
+                    rep.chunkId(),
+                    rep.docId(),
+                    rep.docTitle(),
+                    docPath,
+                    rep.specKey(),
+                    rep.text(),
+                    entry.getValue(),
+                    sourceNodes,
+                    true
+            ));
+            added++;
+        }
+
+        merged.sort(Comparator.comparingDouble(DocHit::score).reversed()
+                .thenComparing(DocHit::expanded));
+        return merged;
+    }
+
+    private Map<String, Chunk> selectRepresentativeChunks(
+            Long projectId,
+            String cleanSha,
+            Set<String> targetDocIds,
+            Set<String> seenChunkIds,
+            Map<String, DocumentDto> docById
+    ) {
+        Map<String, Chunk> bestByDoc = new LinkedHashMap<>();
+        List<Chunk> allChunks = vectorStore.findAllChunks(projectId, cleanSha);
+        if (allChunks != null) {
+            for (Chunk c : allChunks) {
+                if (c == null || !targetDocIds.contains(c.docId()) || seenChunkIds.contains(c.chunkId())) {
+                    continue;
+                }
+                if (!projectId.equals(c.projectId()) || !cleanSha.equals(c.commitSha())) {
+                    continue;
+                }
+                Chunk current = bestByDoc.get(c.docId());
+                if (current == null || compareChunkOrder(c, current) < 0) {
+                    bestByDoc.put(c.docId(), c);
+                }
+            }
+        }
+
+        for (String docId : targetDocIds) {
+            if (bestByDoc.containsKey(docId)) {
+                continue;
+            }
+            DocumentDto doc = docById.get(docId);
+            if (doc == null || doc.specs() == null || doc.specs().isEmpty()) {
+                continue;
+            }
+            SpecItem firstSpec = doc.specs().get(0);
+            String specKey = firstSpec.key() != null ? firstSpec.key() : "";
+            String specVal = firstSpec.value() != null ? firstSpec.value() : "";
+            String text = specKey.isBlank() ? specVal : specKey + ": " + specVal;
+            String chunkId = docId + "#0#0";
+            if (!seenChunkIds.contains(chunkId)) {
+                bestByDoc.put(docId, new Chunk(
+                        chunkId,
+                        projectId,
+                        cleanSha,
+                        docId,
+                        doc.title() != null ? doc.title() : docId,
+                        doc.path() != null ? doc.path() : "",
+                        specKey,
+                        0,
+                        0,
+                        doc.sourceNodeIds(),
+                        text,
+                        Chunk.computeContentHash(text)
+                ));
+            }
+        }
+        return bestByDoc;
+    }
+
+    private static int compareChunkOrder(Chunk a, Chunk b) {
+        int posCmp = Integer.compare(a.position(), b.position());
+        return posCmp != 0 ? posCmp : Integer.compare(a.part(), b.part());
     }
 
     /**
@@ -195,6 +447,9 @@ public class SearchFacade {
                 .append(hit.docTitle() != null ? hit.docTitle() : hit.docId());
         if (hit.docPath() != null && !hit.docPath().isBlank()) {
             sb.append(" (").append(hit.docPath()).append(")");
+        }
+        if (hit.expanded()) {
+            sb.append(" (liên quan qua lời gọi hàm)");
         }
         sb.append("\nMục: ").append(hit.specKey() != null ? hit.specKey() : "");
         sb.append("\nNội dung:\n").append(hit.text() != null ? hit.text() : "");
