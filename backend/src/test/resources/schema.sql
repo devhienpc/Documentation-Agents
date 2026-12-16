@@ -155,3 +155,9 @@ VALUES (1, '58629bb3d8713716511c1c59263c3f8c86816474', 'fn_server_middleware_aut
 
 INSERT IGNORE INTO doc_source_nodes (project_id, commit_sha, doc_id, node_id)
 VALUES (1, '58629bb3d8713716511c1c59263c3f8c86816474', 'doc_module_feature_auth', 'fn_server_middleware_auth_require_auth');
+
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS user_id BIGINT NULL;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS warning VARCHAR(255) NULL;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS prompt_version VARCHAR(16) NULL;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS model VARCHAR(128) NULL;
+ALTER TABLE chat_messages ADD COLUMN IF NOT EXISTS tool_calls_count INT NULL;

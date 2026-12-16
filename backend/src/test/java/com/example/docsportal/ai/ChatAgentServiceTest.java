@@ -44,7 +44,7 @@ class ChatAgentServiceTest {
         };
 
         ChatAgentService service = new ChatAgentService(stubLlm, stubSearch, null, new ObjectMapper());
-        ChatAgentService.ChatResponse response = service.ask(1L, null, "sha-1", "Endpoint đăng nhập?");
+        ChatAgentService.ChatResponse response = service.ask(1L, null, "sha-1", "Endpoint đăng nhập?", "v1");
 
         assertTrue(response.found());
         assertEquals(1, response.citations().size());
@@ -68,7 +68,7 @@ class ChatAgentServiceTest {
         };
 
         ChatAgentService service = new ChatAgentService(stubLlm, stubSearch, null, new ObjectMapper());
-        ChatAgentService.ChatResponse response = service.ask(1L, null, "sha-1", "VNPay cấu hình ở đâu?");
+        ChatAgentService.ChatResponse response = service.ask(1L, null, "sha-1", "VNPay cấu hình ở đâu?", "v1");
 
         assertFalse(response.found());
         assertEquals(ChatAgentService.NOT_FOUND_MSG, response.answer());
@@ -106,7 +106,7 @@ class ChatAgentServiceTest {
         };
 
         ChatAgentService service = new ChatAgentService(stubLlm, stubSearch, null, new ObjectMapper());
-        ChatAgentService.ChatResponse response = service.ask(1L, null, "sha-1", "Luồng đăng nhập hoạt động như thế nào?");
+        ChatAgentService.ChatResponse response = service.ask(1L, null, "sha-1", "Luồng đăng nhập hoạt động như thế nào?", "v1");
 
         assertTrue(response.found());
         assertFalse(response.answer().contains("\"tool\""));
