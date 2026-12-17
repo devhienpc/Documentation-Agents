@@ -1,7 +1,9 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { describeError } from '../api/client';
+import { fetchLibraryProjects, findDuplicateLibraryProject } from '../api/libraryApi';
 import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
+import type { LibraryProject } from '../data/mockLibraryData';
 import { useAnalyzeJob } from '../hooks/useAnalyzeJob';
 
 const BRANCHES = ['main', 'master', 'develop'] as const;
@@ -23,10 +25,15 @@ function formatRepoLabel(url?: string): string {
   return url.replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
 }
 
+interface PendingDuplicateConfirm {
+  cleanedUrl: string;
+  branch: string;
+  existingProject: LibraryProject;
+}
+
 /**
- * Trang chủ: nhập link GitHub, chọn nhánh, bấm Phân tích.
- * Bảo toàn logic gọi API (POST /api/v1/docs/analyze, GET /api/v1/docs/jobs/:id)
- * và 3 trạng thái: đang chờ (processing), lỗi (error), hoàn tất (done).
+ * Trang Phân tích dự án mới (/analyze, chỉ DEV & ADMIN):
+ * Nhập link GitHub, chọn nhánh, kiểm tra trùng lặp trong Kho trước khi chạy phân tích.
  */
 export default function HomePage() {
   const navigate = useNavigate();
@@ -35,6 +42,8 @@ export default function HomePage() {
   const [localRepoUrl, setLocalRepoUrl] = useState('');
   const [localBranch, setLocalBranch] = useState<string>('main');
   const [urlError, setUrlError] = useState<string | null>(null);
+  const [isCheckingDuplicate, setIsCheckingDuplicate] = useState<boolean>(false);
+  const [duplicateConfirm, setDuplicateConfirm] = useState<PendingDuplicateConfirm | null>(null);
 
   const repoUrl = analyzeCtx ? analyzeCtx.repoUrlInput : localRepoUrl;
   const setRepoUrl = analyzeCtx ? analyzeCtx.setRepoUrlInput : setLocalRepoUrl;
@@ -42,9 +51,14 @@ export default function HomePage() {
   const setBranch = analyzeCtx ? analyzeCtx.setBranchInput : setLocalBranch;
 
   const isProcessing = state.phase === 'processing';
+  const isBusy = isProcessing || isCheckingDuplicate;
 
-  const submit = (event?: FormEvent) => {
+  const submit = async (event?: FormEvent) => {
     event?.preventDefault();
+    if (isBusy) {
+      return;
+    }
+
     const trimmed = repoUrl.trim();
     if (!trimmed) {
       reset();
@@ -56,8 +70,42 @@ export default function HomePage() {
       setUrlError('Link chưa đúng. Dùng dạng https://github.com/username/repository.');
       return;
     }
+
     setUrlError(null);
-    void start(trimmed.replace(/\/$/, ''), branch);
+    const cleanedUrl = trimmed.replace(/\/$/, '');
+
+    setIsCheckingDuplicate(true);
+    try {
+      const { projects } = await fetchLibraryProjects();
+      const matched = findDuplicateLibraryProject(cleanedUrl, projects);
+      if (matched) {
+        setDuplicateConfirm({
+          cleanedUrl,
+          branch,
+          existingProject: matched,
+        });
+        return;
+      }
+    } catch {
+      // Nếu kiểm tra Kho tạm thời lỗi (không phải 403), vẫn tiếp tục luồng phân tích
+    } finally {
+      setIsCheckingDuplicate(false);
+    }
+
+    void start(cleanedUrl, branch);
+  };
+
+  const handleConfirmUpdate = () => {
+    if (!duplicateConfirm) {
+      return;
+    }
+    const { cleanedUrl, branch: targetBranch } = duplicateConfirm;
+    setDuplicateConfirm(null);
+    void start(cleanedUrl, targetBranch);
+  };
+
+  const handleCancelDuplicate = () => {
+    setDuplicateConfirm(null);
   };
 
   const fillSample = (url: string, sampleBranch: string) => {
@@ -67,6 +115,11 @@ export default function HomePage() {
   };
 
   const openDocs = () => {
+    const projectId = (state.result as { project_id?: number } | undefined)?.project_id;
+    if (projectId) {
+      navigate(`/docs/${projectId}`, { state: { jobResult: state.result } });
+      return;
+    }
     navigate('/docs', { state: { jobResult: state.result } });
   };
 
@@ -117,7 +170,7 @@ export default function HomePage() {
 
       <section className="home-panel" aria-labelledby="home-heading">
         <h1 id="home-heading" className="home-title">
-          Phân tích repository
+          Phân tích dự án mới
         </h1>
         <p className="home-lead">
           Dán link GitHub, chọn nhánh và bắt đầu phân tích để tạo tài liệu kỹ thuật cho
@@ -148,7 +201,7 @@ export default function HomePage() {
               placeholder="https://github.com/username/repository"
               value={repoUrl}
               onChange={(e) => setRepoUrl(e.target.value)}
-              disabled={isProcessing}
+              disabled={isBusy}
               aria-invalid={urlError ? true : undefined}
               aria-describedby={urlError ? 'repo-url-error' : undefined}
             />
@@ -179,7 +232,7 @@ export default function HomePage() {
                 className="home-branch-select"
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
-                disabled={isProcessing}
+                disabled={isBusy}
               >
                 {BRANCHES.map((name) => (
                   <option key={name} value={name}>
@@ -190,7 +243,7 @@ export default function HomePage() {
               <span className="branch-select-chevron" aria-hidden="true" />
             </div>
 
-            <button type="submit" className="home-submit-btn" disabled={isProcessing}>
+            <button type="submit" className="home-submit-btn" disabled={isBusy}>
               <svg
                 width="12"
                 height="12"
@@ -200,7 +253,7 @@ export default function HomePage() {
               >
                 <path d="M3.5 2.5a.75.75 0 0 1 1.14-.64l8.5 5.5a.75.75 0 0 1 0 1.28l-8.5 5.5A.75.75 0 0 1 3.5 13.5v-11Z" />
               </svg>
-              <span>Phân tích</span>
+              <span>{isCheckingDuplicate ? 'Đang kiểm tra...' : 'Phân tích'}</span>
             </button>
           </form>
 
@@ -233,7 +286,7 @@ export default function HomePage() {
                   type="button"
                   className="home-sample-pill"
                   onClick={() => fillSample(sample.url, sample.branch)}
-                  disabled={isProcessing}
+                  disabled={isBusy}
                 >
                   {sample.label}
                 </button>
@@ -284,7 +337,7 @@ export default function HomePage() {
               <code>{activeBranch}</code> trước khi thử lại.
             </p>
             <div className="status-actions">
-              <button type="button" className="status-btn status-btn--danger" onClick={() => submit()}>
+              <button type="button" className="status-btn status-btn--danger" onClick={() => void submit()}>
                 Thử lại
               </button>
               <button type="button" className="status-link-btn" onClick={reset}>
@@ -315,6 +368,48 @@ export default function HomePage() {
           </div>
         )}
       </section>
+
+      {duplicateConfirm && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="duplicate-dialog-title"
+        >
+          <div className="modal-card">
+            <div className="modal-head">
+              <span className="modal-badge">Trùng repository trong Kho</span>
+              <h2 id="duplicate-dialog-title" className="modal-title">
+                Dự án đã có, bạn muốn cập nhật?
+              </h2>
+            </div>
+            <p className="modal-desc">
+              Repository <code>{duplicateConfirm.existingProject.name}</code> (
+              <code>{duplicateConfirm.existingProject.repoUrl}</code>) hiện đã có trong Kho
+              {duplicateConfirm.existingProject.branch
+                ? ` ở nhánh ${duplicateConfirm.existingProject.branch}`
+                : ''}
+              . Bạn có muốn chạy phân tích lại để cập nhật tài liệu mới nhất không?
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="modal-btn modal-btn--secondary"
+                onClick={handleCancelDuplicate}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="modal-btn modal-btn--primary"
+                onClick={handleConfirmUpdate}
+              >
+                Xác nhận cập nhật
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

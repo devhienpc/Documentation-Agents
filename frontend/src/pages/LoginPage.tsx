@@ -3,62 +3,51 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   ApiError,
   IS_MOCK_AUTH_ENABLED,
-  MOCK_DEV_ACCOUNT,
+  MOCK_SAMPLE_ACCOUNTS,
+  type MockSampleAccount,
 } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { consumeRedirectPath } from '../utils/authStorage';
 
-function resolveRedirectTarget(
-  stateFrom: string | undefined,
-  search: string,
-  fallback = '/library'
-): string {
-  if (stateFrom && !stateFrom.startsWith('/login')) {
-    return stateFrom;
-  }
-  const queryRedirect = new URLSearchParams(search).get('redirect');
-  if (queryRedirect && queryRedirect.startsWith('/') && !queryRedirect.startsWith('/login')) {
-    return queryRedirect;
-  }
-  return fallback;
-}
-
-/**
- * Trang đăng nhập (/login): hỗ trợ ẩn/hiện mật khẩu, trạng thái loading,
- * thông báo lỗi rõ ràng và tài khoản dev mẫu khi bật chế độ mock auth.
- */
 export default function LoginPage() {
+  const { isAuthenticated, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, login } = useAuth();
 
-  const [identifier, setIdentifier] = useState<string>('');
-  const [password, setPassword] = useState<string>('');
-  const [showPassword, setShowPassword] = useState<boolean>(false);
-  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const stateFrom = (location.state as { from?: string } | null)?.from;
-
   if (isAuthenticated) {
-    const target = resolveRedirectTarget(stateFrom, location.search, '/library');
-    return <Navigate to={target} replace />;
+    return <Navigate to="/library" replace />;
   }
 
-  const handleSubmit = async (event: FormEvent) => {
+  const resolveRedirectTarget = (): string => {
+    const queryRedirect = new URLSearchParams(location.search).get('redirect');
+    const stateFrom = (location.state as { from?: string } | null)?.from;
+    const stored = consumeRedirectPath('/library');
+    const candidate = queryRedirect || stateFrom || stored;
+    if (!candidate || candidate.startsWith('/login')) {
+      return '/library';
+    }
+    return candidate;
+  };
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
     setIsSubmitting(true);
 
     try {
       await login(identifier, password);
-      const saved = consumeRedirectPath('/library');
-      const destination = resolveRedirectTarget(stateFrom, location.search, saved);
-      navigate(destination, { replace: true });
+      const target = resolveRedirectTarget();
+      navigate(target, { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMessage(err.message);
-      } else if (err instanceof Error) {
+      } else if (err instanceof Error && err.message) {
         setErrorMessage(err.message);
       } else {
         setErrorMessage('Đăng nhập thất bại. Vui lòng thử lại.');
@@ -68,9 +57,9 @@ export default function LoginPage() {
     }
   };
 
-  const fillDevAccount = () => {
-    setIdentifier(MOCK_DEV_ACCOUNT.username);
-    setPassword(MOCK_DEV_ACCOUNT.password);
+  const fillSampleAccount = (account: MockSampleAccount) => {
+    setIdentifier(account.username);
+    setPassword(account.password);
     setErrorMessage(null);
   };
 
@@ -83,7 +72,7 @@ export default function LoginPage() {
             Đăng nhập hệ thống
           </h1>
           <p className="login-subtitle">
-            Đăng nhập để truy cập kho tài liệu kỹ thuật và hỏi đáp mã nguồn.
+            Đăng nhập để truy cập Kho tài liệu kỹ thuật, phân tích dự án và hỏi đáp mã nguồn.
           </p>
         </div>
 
@@ -96,7 +85,7 @@ export default function LoginPage() {
               id="login-identifier"
               type="text"
               className="login-input"
-              placeholder={MOCK_DEV_ACCOUNT.username}
+              placeholder="dev_user hoặc dev_user@local.test"
               autoComplete="username"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
@@ -170,31 +159,34 @@ export default function LoginPage() {
             </div>
           )}
 
-          <button
-            type="submit"
-            className="login-submit"
-            disabled={isSubmitting}
-          >
+          <button type="submit" className="login-submit" disabled={isSubmitting}>
             {isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
         </form>
 
         {IS_MOCK_AUTH_ENABLED && (
           <div className="login-dev-box">
-            <div className="login-dev-info">
-              <span className="login-dev-label">Tài khoản dev mẫu:</span>
-              <code className="login-dev-creds">
-                {MOCK_DEV_ACCOUNT.username} / {MOCK_DEV_ACCOUNT.password}
-              </code>
+            <div className="login-dev-title">Tài khoản mẫu theo vai trò (Mock / Dev):</div>
+            <div className="login-dev-accounts">
+              {MOCK_SAMPLE_ACCOUNTS.map((account) => (
+                <div key={account.role} className="login-dev-row">
+                  <div className="login-dev-info">
+                    <span className="login-dev-role-pill">{account.role}</span>
+                    <code className="login-dev-creds">
+                      {account.username} / {account.password}
+                    </code>
+                  </div>
+                  <button
+                    type="button"
+                    className="login-dev-fill"
+                    onClick={() => fillSampleAccount(account)}
+                    disabled={isSubmitting}
+                  >
+                    Điền nhanh
+                  </button>
+                </div>
+              ))}
             </div>
-            <button
-              type="button"
-              className="login-dev-fill"
-              onClick={fillDevAccount}
-              disabled={isSubmitting}
-            >
-              Điền nhanh
-            </button>
           </div>
         )}
       </div>

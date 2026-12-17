@@ -1,10 +1,11 @@
 import type { JobResultData } from '../types/docs';
 import {
-  clearAuthSession,
   getAuthToken,
-  saveRedirectPath,
-  UNAUTHORIZED_EVENT,
+  normalizeUserRole,
+  notifyForbidden,
+  notifyUnauthorized,
   type AuthSession,
+  type UserRole,
 } from '../utils/authStorage';
 
 const ENV_API_URL: string | undefined = import.meta.env.VITE_API_URL;
@@ -12,13 +13,13 @@ const ENV_API_KEY: string | undefined = import.meta.env.VITE_API_KEY;
 const ENV_MOCK_AUTH: string | undefined = import.meta.env.VITE_MOCK_AUTH;
 const ENV_ENABLE_MOCK_AUTH: string | undefined = import.meta.env.VITE_ENABLE_MOCK_AUTH;
 
-/** Bật chế độ Mock Login trong môi trường dev hoặc khi không tắt qua VITE_ENABLE_MOCK_AUTH=false */
+/** Bật chế độ Mock Login trong môi trường dev khi Backend Auth chưa bật. */
 export const IS_MOCK_AUTH_ENABLED: boolean =
   ENV_ENABLE_MOCK_AUTH !== 'false' &&
   (ENV_ENABLE_MOCK_AUTH === 'true' || ENV_MOCK_AUTH === 'true' || import.meta.env.DEV);
 
 /** URL backend Spring Boot dùng cho các API của portal. */
-const BASE_URL = ENV_API_URL || 'http://localhost:8080';
+export const BASE_URL = ENV_API_URL || 'http://localhost:8080';
 
 /** URL dịch vụ phân tích (Nhóm 2.1 hoặc mock-2.1). Cấu hình qua VITE_API_URL. */
 const ANALYZE_BASE_URL = ENV_API_URL || 'http://localhost:3000';
@@ -26,9 +27,12 @@ const ANALYZE_BASE_URL = ENV_API_URL || 'http://localhost:3000';
 /** Khóa gửi qua header X-API-Key (khớp MOCK_API_KEY của mock-2.1). */
 const API_KEY = ENV_API_KEY || 'mock-api-key-example';
 
+export const FORBIDDEN_MESSAGE = 'Bạn không có quyền sử dụng chức năng này';
+
 export type ApiErrorKind =
   | 'network'
   | 'auth'
+  | 'forbidden'
   | 'not_found'
   | 'http'
   | 'timeout'
@@ -50,26 +54,90 @@ export class ApiError extends Error {
   }
 }
 
+export function buildAuthHeaders(extraHeaders?: HeadersInit, includeJsonContentType = true): Headers {
+  const headers = new Headers(extraHeaders);
+  if (includeJsonContentType && !headers.has('Content-Type')) {
+    headers.set('Content-Type', 'application/json');
+  }
+  const token = getAuthToken();
+  if (token && !headers.has('Authorization')) {
+    headers.set('Authorization', `Bearer ${token}`);
+  }
+  return headers;
+}
+
+export async function extractServerErrorMessage(response: Response): Promise<string> {
+  try {
+    const errJson = (await response.json()) as { message?: unknown; error?: unknown };
+    if (typeof errJson?.message === 'string' && errJson.message.trim()) {
+      return errJson.message.trim();
+    }
+    if (typeof errJson?.error === 'string' && errJson.error.trim()) {
+      return errJson.error.trim();
+    }
+  } catch {
+    // Bỏ qua nếu body lỗi không phải JSON
+  }
+  return '';
+}
+
+export function handleHttpFailure(
+  status: number,
+  statusText: string,
+  path: string,
+  serverMsg: string
+): never {
+  if (status === 401) {
+    const isLoginRequest = path.includes('/auth/login');
+    if (!isLoginRequest) {
+      notifyUnauthorized();
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+        const currentPath = `${window.location.pathname}${window.location.search}`;
+        const target =
+          currentPath && !currentPath.startsWith('/login')
+            ? `/login?redirect=${encodeURIComponent(currentPath)}`
+            : '/login';
+        window.location.assign(target);
+      }
+    }
+    throw new ApiError(
+      'auth',
+      serverMsg || 'Phiên đăng nhập đã hết hạn hoặc thông tin xác thực không hợp lệ.',
+      401
+    );
+  }
+
+  if (status === 403) {
+    const msg = FORBIDDEN_MESSAGE;
+    notifyForbidden(serverMsg || msg, path);
+    throw new ApiError('forbidden', msg, 403);
+  }
+
+  if (status === 404) {
+    const msg =
+      path.includes('analyze') || path.includes('/jobs/')
+        ? 'Không tìm thấy endpoint phân tích.'
+        : serverMsg || `Không tìm thấy dữ liệu tại ${path} (HTTP 404).`;
+    throw new ApiError('not_found', msg, 404);
+  }
+
+  throw new ApiError(
+    'http',
+    serverMsg || `Máy chủ phản hồi lỗi ${status} ${statusText}`.trim(),
+    status
+  );
+}
+
 /**
  * Hàm fetch dùng chung để gọi REST API tới backend Spring Boot.
- *
- * @param path Đường dẫn endpoint (ví dụ: '/api/health')
- * @param options Tùy chọn RequestInit của fetch
- * @returns Dữ liệu JSON đã được parse
+ * Tự động gắn Bearer token và xử lý thống nhất lỗi 401/403/404.
  */
 export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
   return request<T>(BASE_URL, path, options);
 }
 
 async function request<T>(base: string, path: string, options: RequestInit): Promise<T> {
-  const token = getAuthToken();
-  const headers = new Headers(options.headers);
-  if (!headers.has('Content-Type')) {
-    headers.set('Content-Type', 'application/json');
-  }
-  if (token && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${token}`);
-  }
+  const headers = buildAuthHeaders(options.headers);
 
   let response: Response;
   try {
@@ -81,46 +149,23 @@ async function request<T>(base: string, path: string, options: RequestInit): Pro
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError('aborted', 'Đã hủy yêu cầu.');
     }
-    throw new ApiError('network', 'Không kết nối được tới máy chủ phân tích.');
+    throw new ApiError('network', 'Không kết nối được tới máy chủ.');
   }
 
   if (!response.ok) {
-    if (response.status === 401) {
-      const isLoginRequest = path.includes('/auth/login');
-      if (!isLoginRequest) {
-        clearAuthSession();
-        if (typeof window !== 'undefined') {
-          const currentPath = `${window.location.pathname}${window.location.search}`;
-          saveRedirectPath(currentPath);
-          window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
-          if (!window.location.pathname.startsWith('/login')) {
-            const target =
-              currentPath && !currentPath.startsWith('/login')
-                ? `/login?redirect=${encodeURIComponent(currentPath)}`
-                : '/login';
-            window.location.assign(target);
-          }
-        }
-      }
-      throw new ApiError('auth', 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.', 401);
-    }
-    if (response.status === 403) {
-      throw new ApiError('auth', 'Khóa API không hợp lệ hoặc bị thiếu.', response.status);
-    }
-    if (response.status === 404) {
-      const msg = path.includes('analyze') || path.includes('/jobs/')
-        ? 'Không tìm thấy endpoint phân tích.'
-        : `Không tìm thấy dữ liệu tại ${path} (HTTP 404).`;
-      throw new ApiError('not_found', msg, response.status);
-    }
-    throw new ApiError(
-      'http',
-      `Máy chủ phản hồi lỗi ${response.status} ${response.statusText}`.trim(),
-      response.status
-    );
+    const serverMsg = await extractServerErrorMessage(response);
+    handleHttpFailure(response.status, response.statusText, path, serverMsg);
   }
 
-  return (await response.json()) as T;
+  if (response.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await response.text();
+  if (!text.trim()) {
+    return undefined as T;
+  }
+  return JSON.parse(text) as T;
 }
 
 /** Phản hồi khi gửi yêu cầu phân tích (HTTP 202). */
@@ -181,29 +226,65 @@ export function fetchJob(jobId: string, signal?: AbortSignal): Promise<JobRespon
   );
 }
 
+export interface MockSampleAccount {
+  id: number;
+  username: string;
+  email: string;
+  password: string;
+  name: string;
+  role: UserRole;
+}
+
 /**
- * Tài khoản dev mẫu cho chế độ Mock Login khi backend Auth của Vy chưa chạy.
+ * Danh sách tài khoản mẫu khớp application-dev.yml (VIEWER, DEV, ADMIN) dùng cho Mock Login
+ * khi Backend chưa tích hợp module Auth.
  */
-export const MOCK_DEV_ACCOUNT = {
-  username: 'dev@docsportal.local',
-  password: 'dev123',
-  name: 'minh sang',
-  role: 'Developer',
-} as const;
+export const MOCK_SAMPLE_ACCOUNTS: readonly MockSampleAccount[] = [
+  {
+    id: 1,
+    username: 'dev_viewer',
+    email: 'dev_viewer@local.test',
+    password: 'Viewer@123',
+    name: 'Viewer Demo',
+    role: 'VIEWER',
+  },
+  {
+    id: 2,
+    username: 'dev_user',
+    email: 'dev_user@local.test',
+    password: 'Dev@123',
+    name: 'Developer Demo',
+    role: 'DEV',
+  },
+  {
+    id: 3,
+    username: 'dev_admin',
+    email: 'dev_admin@local.test',
+    password: 'Admin@123',
+    name: 'Admin Demo',
+    role: 'ADMIN',
+  },
+] as const;
+
+export const MOCK_DEV_ACCOUNT = MOCK_SAMPLE_ACCOUNTS[1];
 
 interface LoginApiResponse {
   token?: string;
   accessToken?: string;
-  user?: { name?: string; username?: string; role?: string };
+  user?: {
+    id?: number;
+    name?: string;
+    username?: string;
+    email?: string;
+    role?: string;
+  };
   name?: string;
   role?: string;
 }
 
 /**
- * Đăng nhập:
- * - Nếu VITE_MOCK_AUTH=true, dùng thẳng tài khoản dev mẫu.
- * - Mặc định thử gọi POST /api/auth/login; nếu backend chưa có endpoint hoặc chưa chạy
- *   (network/404), tự động fallback sang Mock Login với tài khoản dev mẫu.
+ * Đăng nhập qua POST /api/auth/login; nếu backend Auth chưa sẵn sàng (404/network),
+ * tự động fallback sang Mock Login cho 3 vai trò VIEWER / DEV / ADMIN.
  */
 export async function loginRequest(
   identifier: string,
@@ -220,27 +301,32 @@ export async function loginRequest(
     if (!IS_MOCK_AUTH_ENABLED) {
       throw new ApiError('auth', 'Không kết nối được tới máy chủ xác thực.', 503);
     }
-    const isValidMock =
-      (trimmedId === MOCK_DEV_ACCOUNT.username || trimmedId === 'dev') &&
-      trimmedPass === MOCK_DEV_ACCOUNT.password;
-    if (!isValidMock) {
+    const matched = MOCK_SAMPLE_ACCOUNTS.find(
+      (acc) =>
+        (acc.username === trimmedId || acc.email === trimmedId) &&
+        acc.password === trimmedPass
+    );
+    if (!matched) {
       throw new ApiError(
         'auth',
-        `Sai thông tin đăng nhập. (Tài khoản dev mẫu: ${MOCK_DEV_ACCOUNT.username} / ${MOCK_DEV_ACCOUNT.password})`,
+        'Sai tài khoản hoặc mật khẩu. Bạn có thể chọn nhanh tài khoản mẫu VIEWER / DEV / ADMIN bên dưới.',
         401
       );
     }
     return {
-      token: 'mock-jwt-token-docs-portal-dev',
+      token: `mock-jwt-token-${matched.role.toLowerCase()}`,
       user: {
-        name: MOCK_DEV_ACCOUNT.name,
-        role: MOCK_DEV_ACCOUNT.role,
+        id: matched.id,
+        username: matched.username,
+        email: matched.email,
+        name: matched.name,
+        role: matched.role,
       },
     };
   };
 
   if (ENV_MOCK_AUTH === 'true' || ENV_ENABLE_MOCK_AUTH === 'true') {
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    await new Promise((resolve) => setTimeout(resolve, 200));
     return runMockLogin();
   }
 
@@ -262,8 +348,11 @@ export async function loginRequest(
     return {
       token,
       user: {
+        id: data.user?.id,
+        username: data.user?.username,
+        email: data.user?.email,
         name: data.user?.name ?? data.user?.username ?? data.name ?? trimmedId,
-        role: data.user?.role ?? data.role ?? 'Member',
+        role: normalizeUserRole(data.user?.role ?? data.role),
       },
     };
   } catch (err) {
@@ -284,17 +373,22 @@ export function describeError(err: unknown): { title: string; detail: string } {
         return {
           title: 'Không kết nối được tới máy chủ phân tích',
           detail:
-            'Tài liệu đã phân tích trước đó vẫn xem được. Kiểm tra mock-2.1 hoặc dịch vụ 2.1 đang chạy, rồi bấm Thử lại.',
+            'Tài liệu đã phân tích trước đó vẫn xem được. Kiểm tra Backend hoặc dịch vụ 2.1 đang chạy, rồi bấm Thử lại.',
+        };
+      case 'forbidden':
+        return {
+          title: 'Từ chối quyền truy cập (HTTP 403)',
+          detail: err.message || FORBIDDEN_MESSAGE,
         };
       case 'auth':
         return {
-          title: 'Máy chủ từ chối khóa API',
-          detail: 'Đặt VITE_API_KEY khớp với MOCK_API_KEY của máy chủ, rồi bấm Thử lại.',
+          title: 'Yêu cầu xác thực không hợp lệ',
+          detail: err.message || 'Vui lòng đăng nhập lại hoặc kiểm tra khóa API.',
         };
       case 'not_found':
         return {
           title: 'Không tìm thấy endpoint phân tích',
-          detail: 'Kiểm tra VITE_API_URL trỏ tới dịch vụ 2.1 (mặc định http://localhost:3000).',
+          detail: 'Kiểm tra VITE_API_URL trỏ tới Backend (mặc định http://localhost:8080).',
         };
       case 'timeout':
         return {
