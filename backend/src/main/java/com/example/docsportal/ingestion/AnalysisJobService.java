@@ -7,11 +7,7 @@ import com.example.docsportal.code.DriftAnalysisService;
 import com.example.docsportal.code.DriftAnalysisService.DriftResult;
 import com.example.docsportal.domain.IngestionRepository;
 import com.example.docsportal.domain.ProjectQueryRepository;
-<<<<<<< HEAD
 import com.example.docsportal.domain.ProjectStatus;
-=======
-import com.example.docsportal.domain.IngestionRepository;
->>>>>>> origin/feat/drift-evaluation-and-refresh
 import com.example.docsportal.dto.AnalyzeJobResponse;
 import com.example.docsportal.dto.AnalyzeRequest;
 import com.example.docsportal.dto.JobResult;
@@ -40,11 +36,7 @@ public class AnalysisJobService {
     private final IndexingService indexingService;
     private final DriftAnalysisService driftAnalysisService;
     private final ProjectQueryRepository projectQueryRepository;
-<<<<<<< HEAD
     private final ProjectService projectService;
-=======
-    private final IngestionRepository ingestionRepository;
->>>>>>> origin/feat/drift-evaluation-and-refresh
 
     public AnalysisJobService(
             Group21Client group21Client,
@@ -54,11 +46,7 @@ public class AnalysisJobService {
             IndexingService indexingService,
             DriftAnalysisService driftAnalysisService,
             ProjectQueryRepository projectQueryRepository,
-<<<<<<< HEAD
             ProjectService projectService
-=======
-            IngestionRepository ingestionRepository
->>>>>>> origin/feat/drift-evaluation-and-refresh
     ) {
         this.group21Client = group21Client;
         this.ingestionService = ingestionService;
@@ -67,11 +55,7 @@ public class AnalysisJobService {
         this.indexingService = indexingService;
         this.driftAnalysisService = driftAnalysisService;
         this.projectQueryRepository = projectQueryRepository;
-<<<<<<< HEAD
         this.projectService = projectService;
-=======
-        this.ingestionRepository = ingestionRepository;
->>>>>>> origin/feat/drift-evaluation-and-refresh
     }
 
     public record IngestOutcome(
