@@ -1,0 +1,14 @@
+diff --git a/server/routes/auth.js b/server/routes/auth.js
+index 59cccff..55b7983 100644
+--- a/server/routes/auth.js
++++ b/server/routes/auth.js
+@@ -80,4 +80,9 @@ router.post("/login", async (req, res) => {
+   }
+ });
+ 
++// GET /api/auth/status
++router.get("/status", (_req, res) => {
++  res.json({ available: true });
++});
++
+ export default router;

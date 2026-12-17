@@ -108,4 +108,3 @@ security:
     username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
     email: ${BOOTSTRAP_ADMIN_EMAIL:admin@example.local}
     password: ${BOOTSTRAP_ADMIN_PASSWORD:}
-

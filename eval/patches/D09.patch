@@ -1,0 +1,7 @@
+diff --git a/eval-note.txt b/eval-note.txt
+new file mode 100644
+index 0000000..dbd3cea
+--- /dev/null
++++ b/eval-note.txt
+@@ -0,0 +1 @@
++Documentation drift evaluation note.

@@ -1,0 +1,12 @@
+diff --git a/server/routes/auth.js b/server/routes/auth.js
+index 59cccff..cef3bd6 100644
+--- a/server/routes/auth.js
++++ b/server/routes/auth.js
+@@ -6,6 +6,7 @@ import User from "../models/User.js";
+ const router = express.Router();
+ const JWT_SECRET = process.env.JWT_SECRET || "dev_secret_change_in_production";
+ 
++// Generate an authentication token for the user.
+ function signToken(userId) {
+   return jwt.sign({ userId: String(userId) }, JWT_SECRET, { expiresIn: "7d" });
+ }

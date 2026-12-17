@@ -1,0 +1,37 @@
+{
+  "path": "modules/feature_auth.md",
+  "specs": [
+    {
+      "key": "Mục đích & Vai trò",
+      "value": "Cung cấp các cơ chế xác thực người dùng bao gồm đăng ký tài khoản (`POST /register`), đăng nhập hệ thống (`POST /login`), middleware bảo vệ route (`requireAuth`), mô hình dữ liệu người dùng (`User`) với tính năng so sánh mật khẩu (`comparePassword`), cùng các hàm tiện ích ký token JWT và kiểm tra trạng thái kết nối cơ sở dữ liệu."
+    },
+    {
+      "key": "Giao diện & Tham số (Inputs/Outputs)",
+      "value": "Các endpoint nhận dữ liệu dạng JSON qua HTTP Body (gồm **fullName**/**name**, **gmail**/**email**, **password**, **confirmPassword**). Đầu ra trả về mã trạng thái HTTP tiêu chuẩn (200, 201, 400, 401, 409, 503, 500), kèm JSON payload chứa JWT token và thông tin user hoặc thông báo lỗi."
+    },
+    {
+      "key": "Đặc tả chi tiết từng hàm",
+      "value": "Hàm `requireAuth` kiểm tra Bearer token trong Header và giải mã JWT; `userSchema.comparePassword` so sánh mật khẩu dạng hash bằng bcrypt; `signToken` tạo JWT token thời hạn 7 ngày; `ensureDatabaseReady` kiểm tra trạng thái kết nối Mongoose; `POST /register` xử lý validate đầu vào, kiểm tra email trùng lặp và tạo user mới; `POST /login` xác thực thông tin đăng nhập."
+    },
+    {
+      "key": "Luồng gọi hàm & Phụ thuộc chéo",
+      "value": "Endpoint `POST /register` gọi `ensureDatabaseReady` và `signToken`. Endpoint `POST /login` gọi `ensureDatabaseReady`, `userSchema.comparePassword` (định nghĩa trong `User.js`) và `signToken`. Middleware `requireAuth` tương tác trực tiếp với thư viện **jsonwebtoken** để xác thực token."
+    },
+    {
+      "key": "Kiểm tra hợp lệ & Xử lý lỗi",
+      "value": "Hệ thống kiểm tra trạng thái kết nối DB trước mọi thao tác (trả về 503 nếu mất kết nối); validate sự đầy đủ của các trường bắt buộc; đối chiếu **confirmPassword** với **password**; phát hiện xung đột email khi đăng ký (409); xác thực sai thông tin đăng nhập hoặc token hết hạn (401); và bọc toàn bộ khối lệnh trong try/catch trả về lỗi 500 khi xảy ra ngoại lệ bất ngờ."
+    }
+  ],
+  "title": "Tài liệu Kỹ thuật Module Xác thực (Feature: Auth)",
+  "doc_id": "doc_module_feature_auth",
+  "markdown": "## Tổng quan Module Xác thực (Auth)\n\nModule Xác thực (`Feature: Auth`) chịu trách nhiệm quản lý toàn bộ chu trình người dùng từ khâu đăng ký tài khoản, đăng nhập hệ thống đến kiểm soát quyền truy cập thông qua JWT token và các middleware bảo vệ route.\n\n## Chi tiết các thành phần kỹ thuật\n\n### 1. Middleware Xác thực\n- `requireAuth` (`server/middleware/auth.js`):\n  - Trích xuất header **Authorization** từ request.\n  - Kiểm tra định dạng tiền tố **Bearer**.\n  - Giải mã và xác thực token sử dụng `jwt.verify(token, JWT_SECRET)`.\n  - Gắn thông tin `req.user = { id: payload.userId }` nếu thành công và chuyển tiếp request qua **next()**. Trả về mã lỗi **401** nếu token không hợp lệ hoặc hết hạn.\n\n### 2. Mô hình Dữ liệu Người dùng\n- `userSchema.comparePassword` (`server/models/User.js`):\n  - Phương thức instance của Mongoose schema dùng để so sánh mật khẩu chưa mã hóa (**candidate**) với mật khẩu đã mã hóa lưu trữ trong cơ sở dữ liệu thông qua **bcrypt.compare**.\n\n### 3. Tiện ích & Xử lý Đăng ký / Đăng nhập\n- `signToken` (`server/routes/auth.js`):\n  - Tạo JWT token cho **userId** với thời gian hết hạn là `7 ngày` (`expiresIn: \"7d\"`).\n- `ensureDatabaseReady` (`server/routes/auth.js`):\n  - Kiểm tra **mongoose.connection.readyState**. Nếu chưa kết nối sẵn sàng (khác `1`), phản hồi ngay mã trạng thái `503` kèm thông báo hướng dẫn cấu hình `MONGODB_URI`.\n- `POST /register` (`server/routes/auth.js`):\n  - Thực hiện kiểm tra kết nối DB, chuẩn hóa email, kiểm tra các trường bắt buộc (**fullName**/**name**, **gmail**/**email**, **password**) và tính trùng khớp của **confirmPassword**.\n  - Truy vấn CSDL kiểm tra sự tồn tại của email (**User.findOne**); trả về **409** nếu đã tồn tại.\n  - Tạo mới bản ghi người dùng (**User.create**), sinh JWT token và trả về kết quả `201 Created` kèm token và thông tin user.\n- `POST /login` (`server/routes/auth.js`):\n  - Kiểm tra kết nối DB, validate định dạng đầu vào **gmail** và **password**.\n  - Tìm kiếm user theo email và thực hiện phương thức `comparePassword`.\n  - Trả về mã lỗi **401** nếu thông tin đăng nhập không chính xác, hoặc trả về mã `200 OK` kèm token và user khi xác thực thành công.",
+  "mermaid_diagram": "sequenceDiagram\n    autonumber\n    actor Client\n    participant AuthRouter as \"Auth Routes\"\n    participant DB as \"MongoDB / User\"\n    participant JWT as \"JWT Service\"\n\n    Note over Client,JWT: Luồng đăng ký tài khoản (POST /register)\n    Client->>AuthRouter: POST /register (fullName, gmail, password, confirmPassword)\n    AuthRouter->>AuthRouter: ensureDatabaseReady(res)\n    alt DB Not Ready\n        AuthRouter-->>Client: 503 Service Unavailable\n    end\n    AuthRouter->>DB: User.findOne({ email })\n    alt Email đã tồn tại\n        AuthRouter-->>Client: 409 Conflict\n    end\n    AuthRouter->>DB: User.create({ name, email, password })\n    DB-->>AuthRouter: Trả về user object\n    AuthRouter->>JWT: signToken(user._id)\n    JWT-->>AuthRouter: Trả về JWT token (expiresIn: 7d)\n    AuthRouter-->>Client: 201 Created (token, user)\n\n    Note over Client,JWT: Luồng đăng nhập hệ thống (POST /login)\n    Client->>AuthRouter: POST /login (gmail, password)\n    AuthRouter->>AuthRouter: ensureDatabaseReady(res)\n    AuthRouter->>DB: User.findOne({ email })\n    alt Không tìm thấy user hoặc sai mật khẩu\n        AuthRouter-->>Client: 401 Unauthorized\n    end\n    AuthRouter->>DB: user.comparePassword(password)\n    DB-->>AuthRouter: Kết quả xác thực (true/false)\n    AuthRouter->>JWT: signToken(user._id)\n    JWT-->>AuthRouter: Trả về JWT token\n    AuthRouter-->>Client: 200 OK (token, user)\n\n    Note over Client,JWT: Luồng kiểm tra xác thực trung gian (requireAuth Middleware)\n    Client->>AuthRouter: Request kèm Header \"Authorization: Bearer <token>\"\n    AuthRouter->>JWT: jwt.verify(token, JWT_SECRET)\n    alt Token hợp lệ\n        JWT-->>AuthRouter: Trả về payload (userId)\n        AuthRouter->>AuthRouter: Gắn req.user = { id: payload.userId } và gọi next()\n    else Token thiếu/sai/hết hạn\n        AuthRouter-->>Client: 401 Unauthorized\n    end",
+  "source_node_ids": [
+    "fn_server_middleware_auth_require_auth",
+    "fn_server_models_user_user_schema_compare_password",
+    "fn_server_routes_auth_sign_token",
+    "fn_server_routes_auth_ensure_database_ready",
+    "fn_server_routes_auth_post_register",
+    "fn_server_routes_auth_post_login"
+  ]
+}

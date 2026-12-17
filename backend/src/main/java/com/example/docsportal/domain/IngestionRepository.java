@@ -89,18 +89,18 @@ public class IngestionRepository {
     }
 
     // Cập nhật commit mới nhất, job mới nhất, thời điểm phân tích và trạng thái ready cho project.
-public void updateProjectAfterIngest(Long projectId, String commitSha, String jobId) {
-    String sql = """
-            UPDATE projects
-            SET latest_commit_sha = COALESCE(?, latest_commit_sha),
-                last_job_id = COALESCE(?, last_job_id),
-                last_analyzed_at = CURRENT_TIMESTAMP,
-                status = ?,
-                updated_at = CURRENT_TIMESTAMP
-            WHERE id = ?
-            """;
-    jdbcTemplate.update(sql, commitSha, jobId, ProjectStatus.READY.value(), projectId);
-}
+    public void updateProjectAfterIngest(Long projectId, String commitSha, String jobId) {
+        String sql = """
+                UPDATE projects
+                SET latest_commit_sha = COALESCE(?, latest_commit_sha),
+                    last_job_id = COALESCE(?, last_job_id),
+                    last_analyzed_at = CURRENT_TIMESTAMP,
+                    status = ?,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """;
+        jdbcTemplate.update(sql, commitSha, jobId, ProjectStatus.READY.value(), projectId);
+    }
 
     // Thêm mới hoặc cập nhật một node trong bảng code_map_nodes.
     public void upsertCodeMapNode(
@@ -262,5 +262,17 @@ public void updateProjectAfterIngest(Long projectId, String commitSha, String jo
         String sql = "INSERT INTO node_calls (project_id, caller_pk, caller_node_id, callee_node_id, callee_pk, analysis_status) VALUES (?, ?, ?, ?, ?, ?) " +
                 "ON DUPLICATE KEY UPDATE caller_pk = VALUES(caller_pk), callee_pk = VALUES(callee_pk), analysis_status = VALUES(analysis_status)";
         jdbcTemplate.update(sql, projectId, callerPk, callerNodeId, calleeNodeId, calleePk, analysisStatus);
+    }
+    public void markProjectReady(Long projectId) {
+        jdbcTemplate.update(
+                """
+                UPDATE projects
+                SET status = 'ready',
+                    last_analyzed_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                projectId
+        );
     }
 }
