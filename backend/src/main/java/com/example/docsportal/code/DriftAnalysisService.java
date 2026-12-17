@@ -59,8 +59,28 @@ public class DriftAnalysisService {
             String baseCommitSha,
             String headCommitSha,
             List<AffectedNodeInfo> affectedNodes,
-            List<String> affectedDocIds
-    ) {}
+            List<String> affectedDocIds,
+            List<String> changedFiles,
+            String diff
+    ) {
+        public DriftResult(
+                long projectId,
+                String baseCommitSha,
+                String headCommitSha,
+                List<AffectedNodeInfo> affectedNodes,
+                List<String> affectedDocIds
+        ) {
+            this(
+                    projectId,
+                    baseCommitSha,
+                    headCommitSha,
+                    affectedNodes,
+                    affectedDocIds,
+                    List.of(),
+                    ""
+            );
+        }
+    }
 
     private record CodeMapNodeRow(
             long id,
@@ -76,7 +96,55 @@ public class DriftAnalysisService {
             String sourceNodeIdsJson
     ) {}
 
-    public DriftResult analyzeDrift(long projectId, String repoUrl, String baseCommitSha, String headCommitSha) {
+    public DriftResult analyzeDrift(
+            long projectId,
+            String owner,
+            String repo,
+            String baseSha,
+            String caseSha
+    ) {
+        if (owner == null
+                || !owner.matches("[a-zA-Z0-9-]{1,39}")) {
+            throw new IllegalArgumentException(
+                    "Invalid GitHub owner"
+            );
+        }
+
+        if (repo == null
+                || !repo.matches("[a-zA-Z0-9_.-]{1,100}")
+                || repo.equals(".")
+                || repo.equals("..")) {
+            throw new IllegalArgumentException(
+                    "Invalid GitHub repository"
+            );
+        }
+
+        if (baseSha == null
+                || !baseSha.matches("[0-9a-fA-F]{40}")
+                || caseSha == null
+                || !caseSha.matches("[0-9a-fA-F]{40}")) {
+            throw new IllegalArgumentException(
+                    "Commit SHA must contain 40 hexadecimal characters"
+            );
+        }
+
+        String repoUrl = "https://github.com/"
+                + owner + "/" + repo + ".git";
+
+        return analyzeDrift(
+                projectId,
+                repoUrl,
+                baseSha.toLowerCase(java.util.Locale.ROOT),
+                caseSha.toLowerCase(java.util.Locale.ROOT)
+        );
+    }
+
+    public DriftResult analyzeDrift(
+            long projectId,
+            String repoUrl,
+            String baseCommitSha,
+            String headCommitSha
+    ) {
         validateBaseSnapshot(projectId, baseCommitSha);
 
         String diffOutput = runGitDiffU0(
@@ -85,6 +153,19 @@ public class DriftAnalysisService {
 
         Map<String, FileDiff> fileDiffs =
                 GitDiffParser.parseUnifiedDiff(diffOutput);
+        Set<String> changedFileSet = new LinkedHashSet<>();
+
+        for (FileDiff fileDiff : fileDiffs.values()) {
+            if (fileDiff.oldPath() != null) {
+                changedFileSet.add(fileDiff.oldPath());
+            }
+
+            if (fileDiff.newPath() != null) {
+                changedFileSet.add(fileDiff.newPath());
+            }
+        }
+
+        List<String> changedFiles = List.copyOf(changedFileSet);
 
         List<CodeMapNodeRow> nodes =
                 findCodeMapNodesByCommit(projectId, baseCommitSha);
@@ -144,7 +225,9 @@ public class DriftAnalysisService {
                 baseCommitSha,
                 headCommitSha,
                 List.copyOf(affectedNodes),
-                affectedDocIds
+                affectedDocIds,
+                changedFiles,
+                diffOutput
         );
     }
 

@@ -52,7 +52,7 @@ public class IngestionRepository {
                 UPDATE projects
                 SET latest_commit_sha = COALESCE(?, latest_commit_sha),
                     last_job_id = COALESCE(?, last_job_id),
-                    status = 'ready',
+                    status = 'processing',
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """;
@@ -219,5 +219,17 @@ public class IngestionRepository {
         String sql = "INSERT INTO node_calls (project_id, caller_pk, caller_node_id, callee_node_id, callee_pk, analysis_status) VALUES (?, ?, ?, ?, ?, ?) " +
                 "ON DUPLICATE KEY UPDATE caller_pk = VALUES(caller_pk), callee_pk = VALUES(callee_pk), analysis_status = VALUES(analysis_status)";
         jdbcTemplate.update(sql, projectId, callerPk, callerNodeId, calleeNodeId, calleePk, analysisStatus);
+    }
+    public void markProjectReady(Long projectId) {
+        jdbcTemplate.update(
+                """
+                UPDATE projects
+                SET status = 'ready',
+                    last_analyzed_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                projectId
+        );
     }
 }

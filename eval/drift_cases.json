@@ -1,0 +1,232 @@
+[
+    {
+        "case_id":  "D01",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "c37b80797cee775d7b9e490816d10a6cc34663b2",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D01-token-expiry",
+        "changed_files":  [
+                              "server/routes/auth.js"
+                          ],
+        "description":  "Change token expiry from 7 days to 1 day",
+        "label":  "major_drift",
+        "expected_affected_doc_ids":  [
+                                          "doc_module_feature_auth"
+                                      ],
+        "reason":  "Change token expiry from 7 days to 1 day",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D01.patch"
+    },
+    {
+        "case_id":  "D02",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "2b1c1ba0fffc7cbc5453d5297911fe39cda574b0",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D02-validation",
+        "changed_files":  [
+                              "server/routes/auth.js"
+                          ],
+        "description":  "Require at least 8 password characters during registration",
+        "label":  "major_drift",
+        "expected_affected_doc_ids":  [
+                                          "doc_module_feature_auth"
+                                      ],
+        "reason":  "Require at least 8 password characters during registration",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D02.patch"
+    },
+    {
+        "case_id":  "D03",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "0775ebbabbb1da1266e2060dc26f2fd2e8e9b19e",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D03-status-code",
+        "changed_files":  [
+                              "server/routes/auth.js"
+                          ],
+        "description":  "Change duplicate email response from 409 to 422",
+        "label":  "major_drift",
+        "expected_affected_doc_ids":  [
+                                          "doc_module_feature_auth"
+                                      ],
+        "reason":  "Change duplicate email response from 409 to 422",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D03.patch"
+    },
+    {
+        "case_id":  "D04",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "0b95b08c2196d7d12e46ae43387183a9b9adcfb3",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D04-new-route",
+        "changed_files":  [
+                              "server/routes/auth.js"
+                          ],
+        "description":  "Add authentication status endpoint",
+        "label":  "major_drift",
+        "expected_affected_doc_ids":  [
+                                          "doc_module_feature_auth"
+                                      ],
+        "reason":  "Add authentication status endpoint",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D04.patch"
+    },
+    {
+        "case_id":  "D05",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "5e6a600ba75e810ff01ce21d036f3c21af0754c0",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D05-rename-variable",
+        "changed_files":  [
+                              "server/routes/auth.js"
+                          ],
+        "description":  "Rename normalizedEmail without changing behavior",
+        "label":  "minor",
+        "expected_affected_doc_ids":  [
+
+                                      ],
+        "reason":  "Rename normalizedEmail without changing behavior",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D05.patch"
+    },
+    {
+        "case_id":  "D06",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "f53fd029cecaccb0d944871728cb3bf134e68d0c",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D06-comment",
+        "changed_files":  [
+                              "server/routes/auth.js"
+                          ],
+        "description":  "Document the token signing function",
+        "label":  "minor",
+        "expected_affected_doc_ids":  [
+
+                                      ],
+        "reason":  "Document the token signing function",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D06.patch"
+    },
+    {
+        "case_id":  "D07",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "25c6d588f1ce7d821696b3b2b181eab587f34415",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D07-formatting",
+        "changed_files":  [
+                              "server/routes/auth.js"
+                          ],
+        "description":  "Format the token signing expression",
+        "label":  "minor",
+        "expected_affected_doc_ids":  [
+
+                                      ],
+        "reason":  "Format the token signing expression",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D07.patch"
+    },
+    {
+        "case_id":  "D08",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "1b21d7c414cbe4b72631095259d782a2bb0a1b02",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D08-refactor",
+        "changed_files":  [
+                              "server/routes/auth.js"
+                          ],
+        "description":  "Extract JWT payload into a local variable",
+        "label":  "minor",
+        "expected_affected_doc_ids":  [
+
+                                      ],
+        "reason":  "Extract JWT payload into a local variable",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D08.patch"
+    },
+    {
+        "case_id":  "D09",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "af07a42290d927c465c8d00734c869eafa77c108",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D09-add-note",
+        "changed_files":  [
+                              "eval-note.txt"
+                          ],
+        "description":  "Add an evaluation note without changing application behavior.",
+        "label":  "no_change",
+        "expected_affected_doc_ids":  [
+
+                                      ],
+        "reason":  "Add an evaluation note without changing application behavior.",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D09.patch"
+    },
+    {
+        "case_id":  "D10",
+        "base_sha":  "58629bb3d8713716511c1c59263c3f8c86816474",
+        "case_sha":  "8d9c51b6590cb82ae8b110cc675c317da0d1650e",
+        "fork_repo":  "NhuPhuc205/TodoAppCloud",
+        "branch":  "eval-v2/D10-readme-comment",
+        "changed_files":  [
+                              "README.md"
+                          ],
+        "description":  "Add a non-functional Markdown comment.",
+        "label":  "no_change",
+        "expected_affected_doc_ids":  [
+
+                                      ],
+        "reason":  "Add a non-functional Markdown comment.",
+        "labeled_by":  [
+                           "NhuPhuc205"
+                       ],
+        "ambiguous":  false,
+        "sample":  false,
+        "review_status":  "pending",
+        "patch_file":  "eval/patches/D10.patch"
+    }
+]

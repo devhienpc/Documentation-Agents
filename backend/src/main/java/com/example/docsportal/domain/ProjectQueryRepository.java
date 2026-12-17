@@ -3,6 +3,7 @@ package com.example.docsportal.domain;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -21,7 +22,8 @@ public class ProjectQueryRepository {
             String repoUrl,
             String latestCommitSha,
             String lastJobId,
-            String status
+            String status,
+            Instant lastAnalyzedAt
     ) {}
 
     public record DocSummaryRow(
@@ -33,7 +35,7 @@ public class ProjectQueryRepository {
 
     public List<ProjectRow> findAllProjects() {
         String sql = """
-            SELECT id, name, repo_url, latest_commit_sha, last_job_id, status
+            SELECT id, name, repo_url, latest_commit_sha, last_job_id, status, last_analyzed_at
             FROM projects
             ORDER BY id ASC
             """;
@@ -45,7 +47,10 @@ public class ProjectQueryRepository {
                         rs.getString("repo_url"),
                         rs.getString("latest_commit_sha"),
                         rs.getString("last_job_id"),
-                        rs.getString("status")
+                        rs.getString("status"),
+                        rs.getTimestamp("last_analyzed_at") == null
+                                ? null
+                                : rs.getTimestamp("last_analyzed_at").toInstant()
                 )
         );
     }
@@ -199,7 +204,7 @@ public class ProjectQueryRepository {
     public Optional<ProjectRow> findProjectById(long projectId) {
         String sql = """
             SELECT id, name, repo_url,
-                   latest_commit_sha, last_job_id, status
+                   latest_commit_sha, last_job_id, status, last_analyzed_at
             FROM projects
             WHERE id = ?
             LIMIT 1
@@ -213,7 +218,10 @@ public class ProjectQueryRepository {
                         rs.getString("repo_url"),
                         rs.getString("latest_commit_sha"),
                         rs.getString("last_job_id"),
-                        rs.getString("status")
+                        rs.getString("status"),
+                        rs.getTimestamp("last_analyzed_at") == null
+                                ? null
+                                : rs.getTimestamp("last_analyzed_at").toInstant()
                 ),
                 projectId
         );
@@ -227,7 +235,7 @@ public class ProjectQueryRepository {
     public Optional<ProjectRow> findLatestProjectWithDocs() {
         String sql = """
             SELECT p.id, p.name, p.repo_url,
-                   p.latest_commit_sha, p.last_job_id, p.status
+                   p.latest_commit_sha, p.last_job_id, p.status, p.last_analyzed_at
             FROM projects p
             WHERE EXISTS (SELECT 1 FROM documents d WHERE d.project_id = p.id)
             ORDER BY p.updated_at DESC, p.id DESC
@@ -241,7 +249,10 @@ public class ProjectQueryRepository {
                         rs.getString("repo_url"),
                         rs.getString("latest_commit_sha"),
                         rs.getString("last_job_id"),
-                        rs.getString("status")
+                        rs.getString("status"),
+                        rs.getTimestamp("last_analyzed_at") == null
+                                ? null
+                                : rs.getTimestamp("last_analyzed_at").toInstant()
                 )
         );
         if (!rows.isEmpty()) {
@@ -250,7 +261,7 @@ public class ProjectQueryRepository {
 
         String fallbackSql = """
             SELECT id, name, repo_url,
-                   latest_commit_sha, last_job_id, status
+                   latest_commit_sha, last_job_id, status, last_analyzed_at
             FROM projects
             ORDER BY updated_at DESC, id DESC
             LIMIT 1
@@ -263,7 +274,10 @@ public class ProjectQueryRepository {
                         rs.getString("repo_url"),
                         rs.getString("latest_commit_sha"),
                         rs.getString("last_job_id"),
-                        rs.getString("status")
+                        rs.getString("status"),
+                        rs.getTimestamp("last_analyzed_at") == null
+                                ? null
+                                : rs.getTimestamp("last_analyzed_at").toInstant()
                 )
         );
         return fallbackRows.stream().findFirst();
