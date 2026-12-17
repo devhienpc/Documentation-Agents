@@ -1,11 +1,12 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { fetchCodeSnippet } from '../api/codeApi';
 import CodeViewer from '../components/CodeViewer';
 import DocTree, { type DocTreeItem } from '../components/DocTree';
 import MarkdownView from '../components/MarkdownView';
 import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
+import { useOptionalAuth } from '../context/AuthContext';
 import { MOCK_LARGE_JOB_RESULT, getMockSourceCode } from '../data/mockDocsData';
 import {
   normalizeSpecs,
@@ -72,11 +73,14 @@ const MOCK_DRIFT_WARNING = {
 export default function DocsPage({ openCode, initialData: initialDataProp }: DocsPageProps) {
   // Kết quả phân tích được HomePage truyền qua router state hoặc được giữ bền vững trong AnalyzeContext khi chuyển tab
   const location = useLocation();
+  const { projectId: routeProjectId } = useParams<{ projectId?: string }>();
   const analyzeCtx = useOptionalAnalyzeContext();
+  const auth = useOptionalAuth();
+  const canManageDriftAndAnalyze = auth ? auth.hasRole('DEV', 'ADMIN') : true;
   const navResult = (location.state as { jobResult?: JobResultData } | null)?.jobResult;
   // /docs?demo=large: nạp bộ ~26 tài liệu mẫu để kiểm thử (không ảnh hưởng chế độ chạy thật)
   const isDemo = new URLSearchParams(location.search).get('demo') === 'large';
-  const contextResult = !isDemo ? analyzeCtx?.state.result : undefined;
+  const contextResult = !isDemo && !routeProjectId ? analyzeCtx?.state.result : undefined;
   const initialData =
     initialDataProp ?? navResult ?? (isDemo ? MOCK_LARGE_JOB_RESULT : contextResult);
   const [jobData, setJobData] = useState<JobResultData>(initialData ?? EMPTY_JOB_RESULT);
@@ -161,21 +165,30 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
       return;
     }
 
+    const docsEndpoint = routeProjectId
+      ? `/api/docs?projectId=${encodeURIComponent(routeProjectId)}`
+      : '/api/docs';
+
     let cancelled = false;
     setLoadError(null);
     setIsFetching(true);
-    apiFetch<JobResultData>('/api/docs')
+    apiFetch<JobResultData>(docsEndpoint)
       .then((data) => {
         if (!cancelled && data && Array.isArray(data.documents) && data.documents.length > 0) {
           setJobData(data);
           setSelectedDocId(data.documents[0].doc_id);
-          analyzeCtx?.setExternalResult(data);
+          if (!routeProjectId) {
+            analyzeCtx?.setExternalResult(data);
+          }
+        } else if (!cancelled && data && (!Array.isArray(data.documents) || data.documents.length === 0)) {
+          setJobData(data);
+          setSelectedDocId('');
         }
       })
       .catch((err) => {
         if (!cancelled) {
           setLoadError(
-            `Không thể tải tài liệu từ Backend (${err instanceof Error ? err.message : 'lỗi kết nối'}). Hãy kiểm tra Backend đang chạy hoặc quay lại Trang chủ để phân tích dự án.`
+            `Không thể tải tài liệu từ Backend (${err instanceof Error ? err.message : 'lỗi kết nối'}). Hãy kiểm tra Backend đang chạy hoặc quay lại Kho tài liệu.`
           );
         }
       })
@@ -188,7 +201,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     return () => {
       cancelled = true;
     };
-  }, [analyzeCtx, initialData, isDemo]);
+  }, [analyzeCtx, initialData, isDemo, routeProjectId]);
 
   const treeItems: DocTreeItem[] = useMemo(
     () =>
@@ -646,9 +659,11 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                     >
                       Xem chi tiết →
                     </button>
-                    <Link to="/drift" className="drift-alert-btn drift-alert-btn--secondary">
-                      Kiểm tra Drift
-                    </Link>
+                    {canManageDriftAndAnalyze && (
+                      <Link to="/drift" className="drift-alert-btn drift-alert-btn--secondary">
+                        Kiểm tra Drift
+                      </Link>
+                    )}
                   </div>
                 </aside>
 
@@ -735,11 +750,24 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                   <p style={{ color: '#dc2626', fontWeight: 500 }}>{loadError}</p>
                 ) : jobData.documents.length === 0 ? (
                   <p>
-                    Chưa có dự án nào được phân tích. Hãy vào{' '}
-                    <Link to="/" style={{ color: '#2563eb', fontWeight: 600 }}>
-                      Trang chủ
-                    </Link>{' '}
-                    để dán link GitHub và bấm Phân tích.
+                    Chưa có tài liệu nào cho dự án này.{' '}
+                    {canManageDriftAndAnalyze ? (
+                      <>
+                        Hãy vào{' '}
+                        <Link to="/analyze" style={{ color: '#2563eb', fontWeight: 600 }}>
+                          Phân tích dự án mới
+                        </Link>{' '}
+                        để dán link GitHub và bấm Phân tích.
+                      </>
+                    ) : (
+                      <>
+                        Hãy quay lại{' '}
+                        <Link to="/library" style={{ color: '#2563eb', fontWeight: 600 }}>
+                          Kho tài liệu
+                        </Link>{' '}
+                        để chọn dự án khác.
+                      </>
+                    )}
                   </p>
                 ) : (
                   <p>Chọn một tài liệu từ cây thư mục bên trái để xem nội dung.</p>

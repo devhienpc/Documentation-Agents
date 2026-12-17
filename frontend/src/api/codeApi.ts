@@ -1,3 +1,6 @@
+import { buildAuthHeaders, FORBIDDEN_MESSAGE } from './client';
+import { notifyForbidden } from '../utils/authStorage';
+
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const CODE_ENDPOINT = import.meta.env.VITE_CODE_ENDPOINT || '/api/files';
 
@@ -262,8 +265,15 @@ export async function fetchCodeSnippet({
   const url = `${BASE_URL}${CODE_ENDPOINT}?${params.toString()}`;
 
   try {
-    const response = await fetch(url, { signal });
+    const response = await fetch(url, {
+      signal,
+      headers: buildAuthHeaders(undefined, false),
+    });
     if (!response.ok) {
+      if (response.status === 403) {
+        notifyForbidden(FORBIDDEN_MESSAGE, CODE_ENDPOINT);
+        throw new Error(FORBIDDEN_MESSAGE);
+      }
       throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
     }
 

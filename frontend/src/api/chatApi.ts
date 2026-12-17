@@ -1,8 +1,16 @@
-import { ApiError, apiFetch } from './client';
+import {
+  ApiError,
+  apiFetch,
+  BASE_URL,
+  buildAuthHeaders,
+  extractServerErrorMessage,
+  FORBIDDEN_MESSAGE,
+} from './client';
+import { notifyForbidden, notifyUnauthorized } from '../utils/authStorage';
 import { formatCitation, normalizeCitation, type ParsedCitation } from '../utils/parseCitation';
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const CHAT_ENDPOINT = import.meta.env.VITE_CHAT_ENDPOINT || '/api/chat';
+const CHAT_TIMEOUT_MS = 60_000;
 
 export const NOT_FOUND_CHAT_MESSAGE = 'Không tìm thấy chức năng này trong mã nguồn dự án';
 
@@ -25,6 +33,11 @@ export interface ChatApiResult {
   answer: string;
   citations: ParsedCitation[];
   found: boolean;
+  warning?: string;
+  unverifiedCitationsRemoved?: number;
+  toolCallsCount?: number;
+  promptVersion?: string;
+  model?: string;
 }
 
 interface RawChatResponse {
@@ -33,6 +46,14 @@ interface RawChatResponse {
   reply?: unknown;
   citations?: unknown;
   found?: unknown;
+  warning?: unknown;
+  unverifiedCitationsRemoved?: unknown;
+  unverified_citations_removed?: unknown;
+  toolCallsCount?: unknown;
+  tool_calls_count?: unknown;
+  promptVersion?: unknown;
+  prompt_version?: unknown;
+  model?: unknown;
 }
 
 function deduplicateCitations(items: unknown): ParsedCitation[] {
@@ -78,7 +99,8 @@ export async function fetchProjects(signal?: AbortSignal): Promise<ProjectSummar
 }
 
 /**
- * Gửi câu hỏi tới Backend Chat API và chuẩn hóa câu trả lời + danh sách citations hợp lệ.
+ * Gửi câu hỏi tới Backend Chat v2 API, xử lý timeout, 403/401, found=false
+ * và trích xuất warning/toolCallsCount cùng danh sách citations hợp lệ/chưa xác minh.
  */
 export async function sendChatMessage({
   projectId,
@@ -89,22 +111,36 @@ export async function sendChatMessage({
   const parsedId = Number(projectId);
   const numericProjectId = Number.isFinite(parsedId) && parsedId > 0 ? parsedId : 1;
 
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = globalThis.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, CHAT_TIMEOUT_MS);
+
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
+
   let response: Response;
   try {
     response = await fetch(`${BASE_URL}${CHAT_ENDPOINT}`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
+      headers: buildAuthHeaders(),
       body: JSON.stringify({
         project_id: numericProjectId,
         projectId: numericProjectId,
         question,
         session_id: sessionId,
       }),
-      signal,
+      signal: controller.signal,
     });
   } catch (err) {
+    if (timedOut) {
+      throw new ApiError(
+        'timeout',
+        'Yêu cầu hỏi đáp vượt quá thời gian chờ (60 giây). AI có thể đang quá tải, vui lòng bấm Thử lại.'
+      );
+    }
     if (err instanceof DOMException && err.name === 'AbortError') {
       throw new ApiError('aborted', 'Đã hủy yêu cầu hỏi đáp.');
     }
@@ -112,26 +148,38 @@ export async function sendChatMessage({
       'network',
       'Không thể kết nối tới máy chủ hỏi đáp. Vui lòng kiểm tra Backend đang chạy và thử lại.'
     );
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+    signal?.removeEventListener('abort', onExternalAbort);
   }
 
   if (!response.ok) {
-    let serverMsg = '';
-    try {
-      const errJson = (await response.json()) as { message?: unknown; error?: unknown };
-      if (typeof errJson?.message === 'string' && errJson.message.trim()) {
-        serverMsg = errJson.message.trim();
-      } else if (typeof errJson?.error === 'string' && errJson.error.trim()) {
-        serverMsg = errJson.error.trim();
-      }
-    } catch {
-      // Bỏ qua nếu body lỗi không phải JSON
-    }
+    const serverMsg = await extractServerErrorMessage(response);
 
+    if (response.status === 401) {
+      notifyUnauthorized();
+      throw new ApiError(
+        'auth',
+        serverMsg || 'Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.',
+        401
+      );
+    }
+    if (response.status === 403) {
+      notifyForbidden(serverMsg || FORBIDDEN_MESSAGE, CHAT_ENDPOINT);
+      throw new ApiError('forbidden', serverMsg || FORBIDDEN_MESSAGE, 403);
+    }
     if (response.status === 404) {
       throw new ApiError(
         'not_found',
         serverMsg || 'Endpoint hỏi đáp chưa sẵn sàng trên Backend (HTTP 404).',
         404
+      );
+    }
+    if (response.status === 408 || response.status === 504) {
+      throw new ApiError(
+        'timeout',
+        serverMsg || 'Máy chủ AI xử lý quá thời gian chờ. Vui lòng bấm Thử lại.',
+        response.status
       );
     }
     throw new ApiError(
@@ -148,13 +196,32 @@ export async function sendChatMessage({
     throw new ApiError('http', 'Phản hồi từ máy chủ hỏi đáp không đúng định dạng JSON.');
   }
 
+  const warning =
+    typeof raw?.warning === 'string' && raw.warning.trim() ? raw.warning.trim() : undefined;
+  const rawRemoved = raw?.unverifiedCitationsRemoved ?? raw?.unverified_citations_removed;
+  const unverifiedCitationsRemoved =
+    typeof rawRemoved === 'number' && rawRemoved > 0 ? rawRemoved : undefined;
+  const rawTools = raw?.toolCallsCount ?? raw?.tool_calls_count;
+  const toolCallsCount =
+    typeof rawTools === 'number' && rawTools > 0 ? rawTools : undefined;
+  const promptVersion =
+    typeof raw?.promptVersion === 'string'
+      ? raw.promptVersion
+      : typeof raw?.prompt_version === 'string'
+        ? raw.prompt_version
+        : undefined;
+  const model = typeof raw?.model === 'string' ? raw.model : undefined;
+
   const found = typeof raw?.found === 'boolean' ? raw.found : true;
   if (!found) {
-    return {
+    const notFoundResult: ChatApiResult = {
       answer: NOT_FOUND_CHAT_MESSAGE,
       citations: [],
       found: false,
     };
+    if (warning) notFoundResult.warning = warning;
+    if (toolCallsCount !== undefined) notFoundResult.toolCallsCount = toolCallsCount;
+    return notFoundResult;
   }
 
   const rawAnswer =
@@ -175,9 +242,18 @@ export async function sendChatMessage({
     };
   }
 
-  return {
+  const result: ChatApiResult = {
     answer,
     citations: deduplicateCitations(raw?.citations),
     found: true,
   };
+  if (warning) result.warning = warning;
+  if (unverifiedCitationsRemoved !== undefined) {
+    result.unverifiedCitationsRemoved = unverifiedCitationsRemoved;
+  }
+  if (toolCallsCount !== undefined) result.toolCallsCount = toolCallsCount;
+  if (promptVersion) result.promptVersion = promptVersion;
+  if (model) result.model = model;
+
+  return result;
 }
