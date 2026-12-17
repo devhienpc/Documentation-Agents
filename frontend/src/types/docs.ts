@@ -63,6 +63,40 @@ export interface JobResultData {
 }
 
 /**
+ * Cảnh báo Doc-Drift gắn với một tài liệu cụ thể (tương thích endpoint drift-alerts).
+ */
+export interface DriftAlert {
+  docId?: string;
+  docPath?: string;
+  isStale: boolean;
+  reason: string;
+  detectedAt?: string;
+  filePath?: string;
+  startLine?: number;
+  endLine?: number;
+}
+
+/**
+ * Tìm cảnh báo Doc-Drift đang hiệu lực (isStale) cho một tài liệu theo docId hoặc docPath.
+ */
+export function findDriftAlertForDoc(
+  alerts: DriftAlert[],
+  doc: { doc_id?: string; path?: string } | null | undefined
+): DriftAlert | null {
+  if (!doc || alerts.length === 0) {
+    return null;
+  }
+  return (
+    alerts.find(
+      (alert) =>
+        alert.isStale &&
+        ((alert.docId && alert.docId === doc.doc_id) ||
+          (alert.docPath && alert.docPath === doc.path))
+    ) ?? null
+  );
+}
+
+/**
  * Chuẩn hóa specs về mảng { key, value } mà BẮT BUỘC giữ nguyên thứ tự gốc
  * của các key trong dữ liệu JSON trả về, tuyệt đối không sắp xếp theo bảng chữ cái.
  */

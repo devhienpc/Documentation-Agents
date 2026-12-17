@@ -5,6 +5,7 @@ import {
   normalizeSpecs,
   type CodeMapNode,
   type DocumentSpecs,
+  type DriftAlert,
   type OpenCodeFn,
 } from '../types/docs';
 import { splitTextWithCitations } from '../utils/parseCitation';
@@ -24,6 +25,8 @@ export interface MarkdownViewProps {
   onCitationClick?: (citation: string) => void;
   /** Ẩn bảng specs bên trong MarkdownView khi DocsPage hiển thị Specs ở cột phải riêng */
   hideSpecs?: boolean;
+  /** Cảnh báo Doc-Drift tùy chọn để hiển thị đầu nội dung Markdown khi dùng độc lập */
+  driftAlert?: DriftAlert | null;
 }
 
 function renderWithCitations(
@@ -82,6 +85,7 @@ const MarkdownView = memo(function MarkdownView({
   openCode,
   onCitationClick,
   hideSpecs = false,
+  driftAlert = null,
 }: MarkdownViewProps) {
   // Giữ đúng thứ tự gốc từ JSON, không sắp xếp theo bảng chữ cái
   const orderedSpecs = normalizeSpecs(specs);
@@ -90,6 +94,17 @@ const MarkdownView = memo(function MarkdownView({
 
   const articleNode = (
     <article className="markdown-article">
+      {driftAlert?.isStale && (
+        <div className="drift-alert drift-alert--inline" role="alert">
+          <div className="drift-alert-main">
+            <div className="drift-alert-head">
+              <strong className="drift-alert-title">Tài liệu có thể đã cũ</strong>
+              <span className="drift-alert-tag">lệch mã nguồn</span>
+            </div>
+            <p className="drift-alert-body">{driftAlert.reason}</p>
+          </div>
+        </div>
+      )}
       <ReactMarkdown
         components={{
           p: ({ children }) => (
