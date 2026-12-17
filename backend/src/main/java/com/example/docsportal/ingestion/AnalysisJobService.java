@@ -8,6 +8,7 @@ import com.example.docsportal.code.DriftAnalysisService.DriftResult;
 import com.example.docsportal.domain.IngestionRepository;
 import com.example.docsportal.domain.ProjectQueryRepository;
 import com.example.docsportal.domain.ProjectStatus;
+import com.example.docsportal.drift.DriftClassificationService;
 import com.example.docsportal.dto.AnalyzeJobResponse;
 import com.example.docsportal.dto.AnalyzeRequest;
 import com.example.docsportal.dto.JobResult;
@@ -37,6 +38,7 @@ public class AnalysisJobService {
     private final DriftAnalysisService driftAnalysisService;
     private final ProjectQueryRepository projectQueryRepository;
     private final ProjectService projectService;
+    private final DriftClassificationService driftClassificationService;
 
     public AnalysisJobService(
             Group21Client group21Client,
@@ -46,7 +48,8 @@ public class AnalysisJobService {
             IndexingService indexingService,
             DriftAnalysisService driftAnalysisService,
             ProjectQueryRepository projectQueryRepository,
-            ProjectService projectService
+            ProjectService projectService,
+            DriftClassificationService driftClassificationService
     ) {
         this.group21Client = group21Client;
         this.ingestionService = ingestionService;
@@ -56,6 +59,7 @@ public class AnalysisJobService {
         this.driftAnalysisService = driftAnalysisService;
         this.projectQueryRepository = projectQueryRepository;
         this.projectService = projectService;
+        this.driftClassificationService = driftClassificationService;
     }
 
     public record IngestOutcome(
@@ -138,6 +142,23 @@ public class AnalysisJobService {
                         "Affected docIds cho projectId={} ({} -> {}): {}",
                         projectId, baseCommitSha, effectiveCommit, affectedDocIds
                 );
+                try {
+                    String[] ownerRepo = extractOwnerRepo(repoUrl);
+                    String effectiveBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
+                    var classified = driftClassificationService.classifyAndSave(
+                            driftResult, ownerRepo[0], ownerRepo[1], effectiveBranch
+                    );
+                    log.info(
+                            "Doc-Drift phân loại cho projectId={} ({} -> {}): status={}, affectedDocs={}",
+                            projectId, baseCommitSha, effectiveCommit,
+                            classified.status(), classified.affectedDocIds()
+                    );
+                } catch (Exception ex) {
+                    log.warn(
+                            "Không thể phân loại/lưu Doc-Drift tự động cho projectId={}: {}",
+                            projectId, ex.getMessage()
+                    );
+                }
             }
 
             try {
@@ -157,5 +178,27 @@ public class AnalysisJobService {
             }
             throw ex;
         }
+    }
+
+    private static String[] extractOwnerRepo(String repoUrl) {
+        if (repoUrl == null || repoUrl.isBlank()) {
+            return new String[]{null, null};
+        }
+        String clean = repoUrl.trim();
+        if (clean.endsWith(".git")) {
+            clean = clean.substring(0, clean.length() - 4);
+        }
+        while (clean.endsWith("/")) {
+            clean = clean.substring(0, clean.length() - 1);
+        }
+        int lastSlash = clean.lastIndexOf('/');
+        if (lastSlash <= 0) {
+            return new String[]{null, null};
+        }
+        String repo = clean.substring(lastSlash + 1);
+        String prefix = clean.substring(0, lastSlash);
+        int prevSlash = prefix.lastIndexOf('/');
+        String owner = prevSlash >= 0 ? prefix.substring(prevSlash + 1) : prefix;
+        return new String[]{owner.isBlank() ? null : owner, repo.isBlank() ? null : repo};
     }
 }
