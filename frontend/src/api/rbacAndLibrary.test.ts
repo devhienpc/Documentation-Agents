@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, apiFetch, FORBIDDEN_MESSAGE } from './client';
 import {
+  deleteLibraryProject,
   fetchLibraryProjects,
   findDuplicateLibraryProject,
   normalizeGithubRepoUrl,
@@ -86,5 +87,35 @@ describe('libraryApi duplicate check & fallback', () => {
 
     await expect(fetchLibraryProjects()).rejects.toBeInstanceOf(ApiError);
     await expect(fetchLibraryProjects()).rejects.toMatchObject({ kind: 'forbidden' });
+  });
+
+  it('calls DELETE /api/projects/{id} and handles 204 success and 403 Forbidden', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 204,
+      text: async () => '',
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(deleteLibraryProject('12', false)).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/projects/12'),
+      expect.objectContaining({ method: 'DELETE' })
+    );
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        statusText: 'Forbidden',
+        json: async () => ({ message: 'Forbidden' }),
+      })
+    );
+    await expect(deleteLibraryProject('12', false)).rejects.toMatchObject({
+      kind: 'forbidden',
+      status: 403,
+      message: FORBIDDEN_MESSAGE,
+    });
   });
 });
