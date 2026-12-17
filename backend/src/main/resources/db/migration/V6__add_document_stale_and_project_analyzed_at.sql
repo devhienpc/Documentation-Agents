@@ -1,6 +1,0 @@
-ALTER TABLE documents
-    ADD COLUMN is_stale TINYINT(1) NOT NULL DEFAULT 0,
-    ADD COLUMN stale_reason TEXT NULL;
-
-ALTER TABLE projects
-    ADD COLUMN last_analyzed_at TIMESTAMP NULL DEFAULT NULL;

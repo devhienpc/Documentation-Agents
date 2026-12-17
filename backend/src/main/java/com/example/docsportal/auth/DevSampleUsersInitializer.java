@@ -38,6 +38,22 @@ public class DevSampleUsersInitializer implements ApplicationRunner {
         this.passwordEncoder = passwordEncoder;
     }
 
+    public boolean isEnabled() {
+        return enabled;
+    }
+
+    public void setEnabled(boolean enabled) {
+        this.enabled = enabled;
+    }
+
+    public List<SampleUserConfig> getUsers() {
+        return users;
+    }
+
+    public void setUsers(List<SampleUserConfig> users) {
+        this.users = users != null ? users : new ArrayList<>();
+    }
+
     @Override
     public void run(ApplicationArguments args) {
         if (!enabled || users.isEmpty()) {

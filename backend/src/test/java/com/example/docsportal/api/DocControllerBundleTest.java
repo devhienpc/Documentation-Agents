@@ -40,9 +40,12 @@ class DocControllerBundleTest {
                     id BIGINT AUTO_INCREMENT PRIMARY KEY,
                     repo_url VARCHAR(512) NOT NULL UNIQUE,
                     name VARCHAR(255) NOT NULL,
+                    display_name VARCHAR(255) NULL,
+                    branch VARCHAR(255) NOT NULL DEFAULT 'main',
                     latest_commit_sha VARCHAR(64),
                     last_job_id VARCHAR(128),
-                    status VARCHAR(32) NOT NULL DEFAULT 'pending',
+                    status VARCHAR(32) NOT NULL DEFAULT 'ready',
+                    last_analyzed_at TIMESTAMP NULL DEFAULT NULL,
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
                 )
@@ -57,6 +60,9 @@ class DocControllerBundleTest {
                     markdown LONGTEXT,
                     mermaid_diagram TEXT,
                     source_node_ids JSON,
+                    is_stale TINYINT(1) NOT NULL DEFAULT 0,
+                    stale_reason TEXT NULL,
+                    source_commit_sha VARCHAR(40) NULL,
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
                     UNIQUE (project_id, doc_id)
                 )
