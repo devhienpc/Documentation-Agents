@@ -11,6 +11,7 @@ import DocsPage from './pages/DocsPage';
 import ChatPage from './pages/ChatPage';
 import DriftPage from './pages/DriftPage';
 import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
 
 function AppShell() {
   const { isAuthenticated, user, logout } = useAuth();
@@ -71,6 +72,7 @@ function AppShell() {
       <main className="app-main">
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/register" element={<RegisterPage />} />
           <Route
             path="/"
             element={

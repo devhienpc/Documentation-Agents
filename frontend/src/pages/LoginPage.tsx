@@ -1,10 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import {
-  ApiError,
-  IS_MOCK_AUTH_ENABLED,
-  MOCK_DEV_ACCOUNT,
-} from '../api/client';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { consumeRedirectPath } from '../utils/authStorage';
 
@@ -13,32 +9,48 @@ function resolveRedirectTarget(
   search: string,
   fallback = '/library'
 ): string {
-  if (stateFrom && !stateFrom.startsWith('/login')) {
+  if (stateFrom && !stateFrom.startsWith('/login') && !stateFrom.startsWith('/register')) {
     return stateFrom;
   }
   const queryRedirect = new URLSearchParams(search).get('redirect');
-  if (queryRedirect && queryRedirect.startsWith('/') && !queryRedirect.startsWith('/login')) {
+  if (
+    queryRedirect &&
+    queryRedirect.startsWith('/') &&
+    !queryRedirect.startsWith('/login') &&
+    !queryRedirect.startsWith('/register')
+  ) {
     return queryRedirect;
   }
   return fallback;
 }
 
 /**
- * Trang đăng nhập (/login): hỗ trợ ẩn/hiện mật khẩu, trạng thái loading,
- * thông báo lỗi rõ ràng và tài khoản dev mẫu khi bật chế độ mock auth.
+ * Trang đăng nhập (/login): hỗ trợ ẩn/hiện mật khẩu, trạng thái loading
+ * và thông báo lỗi rõ ràng.
  */
 export default function LoginPage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, login } = useAuth();
 
-  const [identifier, setIdentifier] = useState<string>('');
+  const locationState = location.state as {
+    from?: string;
+    registeredMessage?: string;
+    prefillIdentifier?: string;
+  } | null;
+
+  const [identifier, setIdentifier] = useState<string>(
+    locationState?.prefillIdentifier ?? ''
+  );
   const [password, setPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(
+    locationState?.registeredMessage ?? null
+  );
 
-  const stateFrom = (location.state as { from?: string } | null)?.from;
+  const stateFrom = locationState?.from;
 
   if (isAuthenticated) {
     const target = resolveRedirectTarget(stateFrom, location.search, '/library');
@@ -48,6 +60,7 @@ export default function LoginPage() {
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     setErrorMessage(null);
+    setSuccessMessage(null);
     setIsSubmitting(true);
 
     try {
@@ -57,7 +70,11 @@ export default function LoginPage() {
       navigate(destination, { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        setErrorMessage(err.message);
+        setErrorMessage(
+          err.status === 401
+            ? 'Email, tên đăng nhập hoặc mật khẩu không chính xác.'
+            : err.message
+        );
       } else if (err instanceof Error) {
         setErrorMessage(err.message);
       } else {
@@ -66,12 +83,6 @@ export default function LoginPage() {
     } finally {
       setIsSubmitting(false);
     }
-  };
-
-  const fillDevAccount = () => {
-    setIdentifier(MOCK_DEV_ACCOUNT.username);
-    setPassword(MOCK_DEV_ACCOUNT.password);
-    setErrorMessage(null);
   };
 
   return (
@@ -96,7 +107,7 @@ export default function LoginPage() {
               id="login-identifier"
               type="text"
               className="login-input"
-              placeholder={MOCK_DEV_ACCOUNT.username}
+              placeholder="name@company.com"
               autoComplete="username"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
@@ -164,6 +175,12 @@ export default function LoginPage() {
             </div>
           </div>
 
+          {successMessage && (
+            <div className="login-success" role="status">
+              {successMessage}
+            </div>
+          )}
+
           {errorMessage && (
             <div className="login-error" role="alert">
               {errorMessage}
@@ -179,24 +196,12 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {IS_MOCK_AUTH_ENABLED && (
-          <div className="login-dev-box">
-            <div className="login-dev-info">
-              <span className="login-dev-label">Tài khoản dev mẫu:</span>
-              <code className="login-dev-creds">
-                {MOCK_DEV_ACCOUNT.username} / {MOCK_DEV_ACCOUNT.password}
-              </code>
-            </div>
-            <button
-              type="button"
-              className="login-dev-fill"
-              onClick={fillDevAccount}
-              disabled={isSubmitting}
-            >
-              Điền nhanh
-            </button>
-          </div>
-        )}
+        <p className="login-switch">
+          Chưa có tài khoản?{' '}
+          <Link to="/register" className="login-switch-link">
+            Đăng ký ngay
+          </Link>
+        </p>
       </div>
     </div>
   );
