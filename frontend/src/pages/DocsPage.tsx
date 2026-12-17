@@ -2,6 +2,7 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { fetchCodeSnippet } from '../api/codeApi';
+import { fetchDriftAlerts, type DriftAlertItem } from '../api/driftApi';
 import CodeViewer from '../components/CodeViewer';
 import DocTree, { type DocTreeItem } from '../components/DocTree';
 import MarkdownView from '../components/MarkdownView';
@@ -54,20 +55,6 @@ interface ActiveCodeTarget {
 }
 
 /**
- * Dữ liệu giả (mock data) cứng để dựng mẫu hộp cảnh báo Doc-Drift trên trang đọc tài liệu.
- */
-const MOCK_DRIFT_WARNING = {
-  newCommitSha: '7f3a91c4',
-  analyzedCommitSha: 'e5588cb3',
-  branch: 'main',
-  updatedAt: '2 giờ trước',
-  changedFunction: 'POST /login',
-  filePath: 'server/routes/auth.js',
-  startLine: 55,
-  endLine: 81,
-} as const;
-
-/**
  * Trang xem tài liệu kỹ thuật:
  */
 export default function DocsPage({ openCode, initialData: initialDataProp }: DocsPageProps) {
@@ -102,6 +89,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   const [collapseToken, setCollapseToken] = useState<number>(0);
   const [isNodesExpanded, setIsNodesExpanded] = useState<boolean>(true);
   const [showAllSources, setShowAllSources] = useState<boolean>(false);
+  const [openDriftAlerts, setOpenDriftAlerts] = useState<DriftAlertItem[]>([]);
   const switchTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => window.clearTimeout(switchTimerRef.current), []);
@@ -203,6 +191,32 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     };
   }, [analyzeCtx, initialData, isDemo, routeProjectId]);
 
+  const jobProjectId = (jobData as JobResultData & { project_id?: number; projectId?: number }).project_id
+    ?? (jobData as JobResultData & { projectId?: number }).projectId;
+  const effectiveProjectId = routeProjectId ?? jobProjectId ?? (jobData.documents.length > 0 ? 1 : undefined);
+
+  useEffect(() => {
+    if (isDemo || !effectiveProjectId) {
+      setOpenDriftAlerts([]);
+      return;
+    }
+    const controller = new AbortController();
+    fetchDriftAlerts(effectiveProjectId, 'OPEN', controller.signal)
+      .then((res) => {
+        if (!res.usingMock) {
+          setOpenDriftAlerts(res.alerts);
+        } else {
+          setOpenDriftAlerts([]);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setOpenDriftAlerts([]);
+        }
+      });
+    return () => controller.abort();
+  }, [effectiveProjectId, isDemo]);
+
   const treeItems: DocTreeItem[] = useMemo(
     () =>
       jobData.documents.map((doc) => ({
@@ -228,6 +242,11 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
       null,
     [jobData.documents, selectedDocId]
   );
+
+  const activeDocDriftAlert = useMemo(() => {
+    if (!activeDoc) return null;
+    return openDriftAlerts.find((a) => a.docId === activeDoc.doc_id) ?? null;
+  }, [activeDoc, openDriftAlerts]);
 
   const activeSourceNodes = useMemo(() => {
     if (!activeDoc) {
@@ -620,52 +639,65 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
               </div>
             ) : activeDoc ? (
               <>
-                <aside
-                  className="drift-alert"
-                  role="alert"
-                  aria-labelledby="drift-alert-heading"
-                >
-                  <div className="drift-alert-main">
-                    <div className="drift-alert-head">
-                      <h2 id="drift-alert-heading" className="drift-alert-title">
-                        Tài liệu có thể đã cũ
-                      </h2>
-                      <span className="drift-alert-tag">lệch mã nguồn</span>
+                {activeDocDriftAlert && (
+                  <aside
+                    className="drift-alert"
+                    role="alert"
+                    aria-labelledby="drift-alert-heading"
+                  >
+                    <div className="drift-alert-main">
+                      <div className="drift-alert-head">
+                        <h2 id="drift-alert-heading" className="drift-alert-title">
+                          Tài liệu có thể đã cũ
+                        </h2>
+                        <span className="drift-alert-tag">{activeDocDriftAlert.severity}</span>
+                      </div>
+
+                      <p className="drift-alert-body">
+                        {activeDocDriftAlert.reason}
+                        {activeDocDriftAlert.filePath && (
+                          <>
+                            {' '}
+                            (File: <code>{activeDocDriftAlert.filePath}</code>
+                            {activeDocDriftAlert.baseCommitSha && activeDocDriftAlert.headCommitSha && (
+                              <>
+                                , Commit: <code>{activeDocDriftAlert.baseCommitSha.slice(0, 7)}</code> →{' '}
+                                <code>{activeDocDriftAlert.headCommitSha.slice(0, 7)}</code>
+                              </>
+                            )}
+                            )
+                          </>
+                        )}
+                      </p>
                     </div>
 
-                    <p className="drift-alert-body">
-                      Commit <code>{MOCK_DRIFT_WARNING.newCommitSha}</code> (
-                      <code>{MOCK_DRIFT_WARNING.branch}</code>, {MOCK_DRIFT_WARNING.updatedAt}) đã
-                      sửa <code>{MOCK_DRIFT_WARNING.changedFunction}</code> tại{' '}
-                      <code>
-                        {MOCK_DRIFT_WARNING.filePath}:{MOCK_DRIFT_WARNING.startLine}-
-                        {MOCK_DRIFT_WARNING.endLine}
-                      </code>{' '}
-                      so với bản phân tích <code>{MOCK_DRIFT_WARNING.analyzedCommitSha}</code>.
-                    </p>
-                  </div>
-
-                  <div className="drift-alert-actions">
-                    <button
-                      type="button"
-                      className="drift-alert-btn drift-alert-btn--primary"
-                      onClick={() =>
-                        handleOpenCode(
-                          MOCK_DRIFT_WARNING.filePath,
-                          MOCK_DRIFT_WARNING.startLine,
-                          MOCK_DRIFT_WARNING.endLine
-                        )
-                      }
-                    >
-                      Xem chi tiết →
-                    </button>
-                    {canManageDriftAndAnalyze && (
-                      <Link to="/drift" className="drift-alert-btn drift-alert-btn--secondary">
-                        Kiểm tra Drift
-                      </Link>
-                    )}
-                  </div>
-                </aside>
+                    <div className="drift-alert-actions">
+                      {activeDocDriftAlert.filePath && (
+                        <button
+                          type="button"
+                          className="drift-alert-btn drift-alert-btn--primary"
+                          onClick={() => {
+                            const matchedNode = activeDocDriftAlert.nodeId
+                              ? codeMapById.get(activeDocDriftAlert.nodeId)
+                              : undefined;
+                            handleOpenCode(
+                              activeDocDriftAlert.filePath!,
+                              matchedNode?.start_line ?? 1,
+                              matchedNode?.end_line ?? 50
+                            );
+                          }}
+                        >
+                          Xem chi tiết →
+                        </button>
+                      )}
+                      {canManageDriftAndAnalyze && (
+                        <Link to="/drift" className="drift-alert-btn drift-alert-btn--secondary">
+                          Kiểm tra Drift
+                        </Link>
+                      )}
+                    </div>
+                  </aside>
+                )}
 
                 <div className="docs-document-card">
                   <header className="docs-article-header">
