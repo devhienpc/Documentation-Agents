@@ -4,6 +4,7 @@ import com.example.docsportal.domain.SourceFileRepository;
 import com.example.docsportal.dto.CodeMapNode;
 import com.example.docsportal.search.DocSearchService;
 import com.example.docsportal.search.DocumentSource;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayDeque;
@@ -201,9 +202,238 @@ public class ChatToolsService {
         );
     }
 
+    // ====================== Chat V2: nâng cấp công cụ ======================
+
+    public static final String TOOL_SEARCH = "tim_trong_tai_lieu";
+    public static final String TOOL_LINKED = "xem_file_lien_ket";
+    public static final String TOOL_READ = "doc_lai_dong_code_goc";
+    public static final int MAX_LINK_DEPTH = 3;
+    private static final int MAX_LINKED_ROWS = 40;
+    private static final java.util.regex.Pattern TOKEN = java.util.regex.Pattern.compile("[A-Za-z_][A-Za-z0-9_./-]{2,}");
+    private static final java.util.regex.Pattern IMPORT_LINE = java.util.regex.Pattern.compile(
+            "^\\s*(import\\s.+|.*\\brequire\\s*\\(.+|from\\s+\\S+\\s+import\\s.+|#include\\s.+|using\\s+[\\w.]+;)");
+
+    public record CodeSearchHit(String filePath, int line, String snippet) {}
+
+    public record CombinedSearchResult(
+            List<DocSearchService.DocSearchResult> docs,
+            List<CodeMapNode> nodes,
+            List<CodeSearchHit> codeHits
+    ) {}
+
+    /**
+     * Công cụ 1 (nâng cấp): tìm trong tài liệu (vector search) VÀ mã nguồn (tên node, đường dẫn, nội dung source_files).
+     */
+    public CombinedSearchResult timTrongTaiLieuVaMaNguon(Long projectId, String commitSha, String query) {
+        String commit = resolveCommitSha(projectId, commitSha);
+        List<DocSearchService.DocSearchResult> docs = List.of();
+        try {
+            if (docSearchService != null) {
+                docs = timTrongTaiLieu(projectId, commit, query);
+            }
+        } catch (RuntimeException e) {
+            docs = List.of();
+        }
+
+        List<String> tokens = new ArrayList<>();
+        java.util.regex.Matcher m = TOKEN.matcher(query == null ? "" : query);
+        while (m.find() && tokens.size() < 5) {
+            tokens.add(m.group());
+        }
+
+        List<CodeMapNode> nodes = new ArrayList<>();
+        if (documentSource != null && commit != null) {
+            for (CodeMapNode n : documentSource.loadNodes(projectId, commit)) {
+                if (n == null || n.name() == null) continue;
+                String hay = (n.name() + " " + (n.filePath() == null ? "" : n.filePath())).toLowerCase();
+                if (tokens.stream().anyMatch(t -> hay.contains(t.toLowerCase()))) {
+                    nodes.add(n);
+                    if (nodes.size() >= 10) break;
+                }
+            }
+        }
+
+        List<CodeSearchHit> hits = new ArrayList<>();
+        if (sourceFileRepository != null && commit != null) {
+            for (String token : tokens) {
+                if (hits.size() >= 10) break;
+                var files = sourceFileRepository.searchContent(projectId, commit, token, 5);
+                for (var f : files) {
+                    String[] lines = (f.content() == null ? "" : f.content()).replace("\r\n", "\n").split("\n", -1);
+                    for (int i = 0; i < lines.length; i++) {
+                        if (lines[i].toLowerCase().contains(token.toLowerCase())) {
+                            hits.add(new CodeSearchHit(f.filePath(), i + 1, lines[i].trim()));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        return new CombinedSearchResult(docs, nodes, hits);
+    }
+
+    /**
+     * Công cụ 2 (nâng cấp): truy vết luồng gọi hàm (calls), callers (references) và imports của file/hàm,
+     * đi tối đa {@link #MAX_LINK_DEPTH} bước để chạm 2–3 file liên quan.
+     * {@code target} có thể là node_id, tên hàm hoặc đường dẫn file.
+     */
+    public String xemFileLienKetTheoMucTieu(Long projectId, String commitSha, String target, int depth) {
+        if (target == null || target.isBlank()) {
+            return "LỖI: cần truyền node_id, name hoặc file_path";
+        }
+        String commit = resolveCommitSha(projectId, commitSha);
+        int safeDepth = Math.max(1, Math.min(depth <= 0 ? 2 : depth, MAX_LINK_DEPTH));
+        List<CodeMapNode> all = documentSource == null ? List.of() : documentSource.loadNodes(projectId, commit);
+        Map<String, CodeMapNode> index = new LinkedHashMap<>();
+        for (CodeMapNode n : all) {
+            if (n != null && n.nodeId() != null) index.putIfAbsent(n.nodeId(), n);
+        }
+        String t = target.trim().replace('\\', '/');
+        List<CodeMapNode> roots = new ArrayList<>();
+        CodeMapNode byId = index.get(t);
+        if (byId != null) {
+            roots.add(byId);
+        } else {
+            for (CodeMapNode n : index.values()) {
+                String fp = n.filePath() == null ? "" : n.filePath().replace('\\', '/');
+                if (fp.equalsIgnoreCase(t) || fp.endsWith("/" + t) || (n.name() != null && n.name().equalsIgnoreCase(t))) {
+                    roots.add(n);
+                }
+            }
+            if (roots.isEmpty()) {
+                for (CodeMapNode n : index.values()) {
+                    if (n.name() != null && n.name().toLowerCase().contains(t.toLowerCase())) roots.add(n);
+                }
+            }
+        }
+        if (roots.isEmpty()) {
+            return "Không tìm thấy node/file khớp với '" + target + "' trong code_map.";
+        }
+        if (roots.size() > 5) roots = roots.subList(0, 5);
+
+        StringBuilder sb = new StringBuilder();
+        Set<String> files = new java.util.LinkedHashSet<>();
+        for (CodeMapNode root : roots) {
+            sb.append("GỐC: ").append(describe(root)).append('\n');
+            if (root.filePath() != null) files.add(root.filePath());
+            Set<String> visited = new HashSet<>();
+            visited.add(root.nodeId());
+            Queue<Object[]> queue = new ArrayDeque<>();
+            queue.add(new Object[]{root, 0});
+            int rows = 0;
+            while (!queue.isEmpty() && rows < MAX_LINKED_ROWS) {
+                Object[] cur = queue.poll();
+                CodeMapNode node = (CodeMapNode) cur[0];
+                int d = (Integer) cur[1];
+                if (d >= safeDepth) continue;
+                for (String calleeId : node.calls()) {
+                    CodeMapNode callee = calleeId == null ? null : index.get(calleeId);
+                    rows++;
+                    if (callee == null) {
+                        sb.append("  ".repeat(d + 1)).append("calls -> ").append(calleeId).append(" (chưa phân tích)\n");
+                        continue;
+                    }
+                    sb.append("  ".repeat(d + 1)).append("calls -> ").append(describe(callee)).append('\n');
+                    if (callee.filePath() != null) files.add(callee.filePath());
+                    if (visited.add(callee.nodeId())) queue.add(new Object[]{callee, d + 1});
+                }
+            }
+            for (CodeMapNode other : index.values()) {
+                if (!other.nodeId().equals(root.nodeId()) && other.calls().contains(root.nodeId())) {
+                    sb.append("  references <- ").append(describe(other)).append('\n');
+                    if (other.filePath() != null) files.add(other.filePath());
+                }
+            }
+        }
+        // imports của các file gốc
+        if (sourceFileRepository != null && commit != null) {
+            for (CodeMapNode root : roots) {
+                if (root.filePath() == null) continue;
+                var stored = sourceFileRepository.findFileContent(projectId, commit, root.filePath());
+                if (stored.isEmpty()) continue;
+                String[] lines = (stored.get().content() == null ? "" : stored.get().content()).replace("\r\n", "\n").split("\n", -1);
+                for (int i = 0; i < lines.length && i < 400; i++) {
+                    if (IMPORT_LINE.matcher(lines[i]).find()) {
+                        sb.append("  imports ").append(root.filePath()).append(':').append(i + 1).append(" | ").append(lines[i].trim()).append('\n');
+                    }
+                }
+            }
+        }
+        sb.append("CÁC FILE LIÊN QUAN: ").append(String.join(", ", files)).append('\n');
+        return sb.toString();
+    }
+
+    private static String describe(CodeMapNode n) {
+        return n.name() + " (node_id=" + n.nodeId() + ") [" + n.filePath() + ":" + n.startLine() + "-" + n.endLine() + "]";
+    }
+
+    /**
+     * Điều phối một lệnh gọi tool của LLM ({@code {"tool":..., "args":{...}}}) và trả về văn bản kết quả.
+     * Không bao giờ ném exception ra ngoài: lỗi được trả về dạng chuỗi để đưa lại cho LLM.
+     */
+    public String chayCongCu(Long projectId, String commitSha, String tool, JsonNode args) {
+        try {
+            JsonNode a = args == null ? com.fasterxml.jackson.databind.node.MissingNode.getInstance() : args;
+            if (TOOL_SEARCH.equals(tool)) {
+                String q = firstText(a, "query", "cau_hoi", "question");
+                CombinedSearchResult r = timTrongTaiLieuVaMaNguon(projectId, commitSha, q);
+                StringBuilder sb = new StringBuilder();
+                sb.append("TÀI LIỆU:\n");
+                if (r.docs().isEmpty()) sb.append("  (không có)\n");
+                for (var d : r.docs()) {
+                    String text = d.text() == null ? "" : d.text();
+                    sb.append("  - ").append(d.docTitle()).append(" | ").append(d.specKey()).append(": ")
+                            .append(text.length() > 400 ? text.substring(0, 400) + "..." : text).append('\n');
+                    if (d.nodes() != null) {
+                        for (var n : d.nodes()) {
+                            sb.append("      node ").append(n.name()).append(" [").append(n.filePath()).append(':')
+                                    .append(n.startLine()).append('-').append(n.endLine()).append("]\n");
+                        }
+                    }
+                }
+                sb.append("NODE MÃ NGUỒN:\n");
+                if (r.nodes().isEmpty()) sb.append("  (không có)\n");
+                for (CodeMapNode n : r.nodes()) sb.append("  - ").append(describe(n)).append('\n');
+                sb.append("KHỚP TRONG NỘI DUNG FILE:\n");
+                if (r.codeHits().isEmpty()) sb.append("  (không có)\n");
+                for (CodeSearchHit h : r.codeHits()) {
+                    sb.append("  - ").append(h.filePath()).append(':').append(h.line()).append(" | ").append(h.snippet()).append('\n');
+                }
+                return sb.toString();
+            }
+            if (TOOL_LINKED.equals(tool)) {
+                String target = firstText(a, "node_id", "file_path", "name", "target");
+                int depth = a.path("depth").asInt(2);
+                return xemFileLienKetTheoMucTieu(projectId, commitSha, target, depth);
+            }
+            if (TOOL_READ.equals(tool)) {
+                String fp = firstText(a, "file_path", "path");
+                int start = a.path("start_line").asInt(1);
+                int end = a.path("end_line").asInt(0);
+                SourceCodeLinesResult r = docLaiDongCodeGoc(projectId, commitSha, fp, start, end);
+                if (!r.found()) return "LỖI: " + r.error();
+                return "FILE " + r.filePath() + " (tổng " + r.totalLines() + " dòng), dòng " + r.startLine() + "-" + r.endLine() + ":\n" + r.numberedCode();
+            }
+            return "LỖI: công cụ không tồn tại: " + tool + ". Chỉ có: " + TOOL_SEARCH + ", " + TOOL_LINKED + ", " + TOOL_READ;
+        } catch (RuntimeException e) {
+            return "LỖI khi chạy công cụ " + tool + ": " + e.getMessage();
+        }
+    }
+
+    private static String firstText(JsonNode node, String... keys) {
+        for (String k : keys) {
+            String v = node.path(k).asText("");
+            if (!v.isBlank()) return v;
+        }
+        return "";
+    }
+
     private String resolveCommitSha(Long projectId, String commitSha) {
         if (commitSha != null && !commitSha.isBlank()) {
             return commitSha.trim();
+        }
+        if (sourceFileRepository == null || projectId == null) {
+            return null;
         }
         return sourceFileRepository.findLatestCommitShaByProjectId(projectId)
                 .map(String::trim)

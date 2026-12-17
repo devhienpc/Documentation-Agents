@@ -33,6 +33,12 @@ public class ChatAgentService {
 
     public static final String PROMPT_VERSION = "v1";
     public static final String PROMPT_PATH = "prompts/v1.md";
+    public static final String DEFAULT_PROMPT_VERSION = "v2";
+    public static final int MAX_TOOL_CALLS = 5;
+    public static final int MAX_VERIFY_ROUNDS = 2;
+    private static final int MAX_LLM_STEPS = MAX_TOOL_CALLS + MAX_VERIFY_ROUNDS + 6;
+    private static final int MAX_TOOL_RESULT_CHARS = 6000;
+    public static final String UNVERIFIED_WARNING = "Cảnh báo: trích dẫn chưa xác minh";
     public static final String NOT_FOUND_MSG = "Không tìm thấy chức năng này trong mã nguồn dự án";
     private static final String DEFAULT_COMMIT_SHA = "a1b2c3d4e5f678901234567890abcdef12345678";
     private static final int TOP_K_CONTEXT = 8;
@@ -50,9 +56,20 @@ public class ChatAgentService {
     public record ChatResponse(
             @JsonProperty("answer") String answer,
             @JsonProperty("citations") List<Citation> citations,
-            @JsonProperty("found") boolean found
-    ) {}
+            @JsonProperty("found") boolean found,
+            @JsonProperty("warning") String warning,
+            @JsonProperty("promptVersion") String promptVersion,
+            @JsonProperty("model") String model,
+            @JsonProperty("toolCallsCount") int toolCallsCount,
+            @JsonProperty("unverifiedCitationsRemoved") int unverifiedCitationsRemoved
+    ) {
+        public ChatResponse(String answer, List<Citation> citations, boolean found) {
+            this(answer, citations, found, null, null, null, 0, 0);
+        }
+    }
 
+    private final ChatToolsService toolsService;
+    private final CitationVerifier citationVerifier;
     private final LLMClient llmClient;
     private final DocSearchService docSearchService;
     private final SearchFacade searchFacade;
@@ -69,8 +86,13 @@ public class ChatAgentService {
             SourceFileRepository sourceFileRepository,
             DocumentSource documentSource,
             IndexingService indexingService,
-            ObjectMapper objectMapper
+            ObjectMapper objectMapper,
+            ChatToolsService toolsService,
+            CitationVerifier citationVerifier
     ) {
+        this.toolsService = toolsService != null
+                ? toolsService : new ChatToolsService(docSearchService, documentSource, sourceFileRepository);
+        this.citationVerifier = citationVerifier != null ? citationVerifier : new CitationVerifier(sourceFileRepository);
         this.llmClient = llmClient;
         this.docSearchService = docSearchService;
         this.searchFacade = searchFacade;
@@ -89,7 +111,7 @@ public class ChatAgentService {
             SourceFileRepository sourceFileRepository,
             ObjectMapper objectMapper
     ) {
-        this(llmClient, docSearchService, null, sourceFileRepository, null, null, objectMapper);
+        this(llmClient, docSearchService, null, sourceFileRepository, null, null, objectMapper, null, null);
     }
 
     public String getModelName() {
@@ -97,7 +119,7 @@ public class ChatAgentService {
     }
 
     public String getPromptVersion() {
-        return PROMPT_VERSION;
+        return DEFAULT_PROMPT_VERSION;
     }
 
     public ChatResponse ask(Long projectId, String question) {
@@ -105,11 +127,199 @@ public class ChatAgentService {
         return ask(projectId, null, commitSha, question);
     }
 
+    /** Mặc định dùng prompt v2. */
+    public ChatResponse ask(Long projectId, String repoUrl, String commitSha, String question) {
+        return ask(projectId, repoUrl, commitSha, question, DEFAULT_PROMPT_VERSION);
+    }
+
+    public static String normalizePromptVersion(String promptVersion) {
+        if (promptVersion == null || promptVersion.isBlank()) {
+            return DEFAULT_PROMPT_VERSION;
+        }
+        String v = promptVersion.trim().toLowerCase();
+        if (!v.equals("v1") && !v.equals("v2")) {
+            throw new IllegalArgumentException("promptVersion chỉ hỗ trợ 'v1' hoặc 'v2'");
+        }
+        return v;
+    }
+
+    public ChatResponse ask(Long projectId, String repoUrl, String commitSha, String question, String promptVersion) {
+        String version = normalizePromptVersion(promptVersion);
+        if (question == null || question.isBlank()) {
+            throw new IllegalArgumentException("Câu hỏi không được để trống");
+        }
+        if (version.equals("v1")) {
+            ChatResponse r = askV1(projectId, repoUrl, commitSha, question);
+            return new ChatResponse(r.answer(), r.citations(), r.found(), null, "v1", llmClient.modelName(), 0, 0);
+        }
+        return askV2(projectId, resolveCommitSha(projectId, commitSha), question.trim());
+    }
+
+    // ====================== Chat V2: vòng lặp tool + tự kiểm tra trích dẫn ======================
+
+    private record FinalAnswer(String answer, List<Citation> citations, boolean found) {}
+
+    private ChatResponse askV2(Long projectId, String commitSha, String question) {
+        if (indexingService != null && documentSource != null) {
+            try {
+                if (retrieveDocs(projectId, commitSha, question).isEmpty()
+                        && !documentSource.loadDocuments(projectId, commitSha).isEmpty()) {
+                    log.info("Chat V2: projectId={} (commit={}) chưa có vector trong Qdrant, tự động lập chỉ mục.", projectId, commitSha);
+                    indexingService.indexProject(projectId, commitSha);
+                }
+            } catch (Exception e) {
+                log.debug("Bỏ qua kiểm tra auto-index trong Chat V2: {}", e.getMessage());
+            }
+        }
+        String systemPrompt = readPromptFile("prompts/v2.md");
+        StringBuilder convo = new StringBuilder();
+        convo.append("THÔNG TIN PHIÊN: project_id=").append(projectId).append(", commit_sha=").append(commitSha).append("\n");
+        convo.append("CÂU HỎI CỦA NGƯỜI DÙNG:\n").append(question).append("\n\n");
+        convo.append("Mỗi lượt chỉ trả về MỘT JSON: hoặc lệnh gọi công cụ {\"tool\": \"...\", \"args\": {...}} ")
+                .append("hoặc JSON kết quả cuối cùng {\"answer\", \"citations\", \"found\"}. Tối đa ")
+                .append(MAX_TOOL_CALLS).append(" lượt gọi công cụ.\n");
+
+        int toolCalls = 0;
+        int verifyRounds = 0;
+        FinalAnswer lastFinal = null;
+
+        for (int step = 0; step < MAX_LLM_STEPS; step++) {
+            String raw = llmClient.chat(systemPrompt, convo.toString());
+            JsonNode node;
+            try {
+                node = parseJsonNode(raw);
+            } catch (Exception e) {
+                convo.append("\n[HỆ THỐNG] Phản hồi trước không phải JSON hợp lệ. Chỉ trả về DUY NHẤT một JSON hợp lệ.\n");
+                continue;
+            }
+
+            if (node.has("tool")) {
+                if (toolCalls >= MAX_TOOL_CALLS) {
+                    convo.append("\n[HỆ THỐNG] Đã dùng hết ").append(MAX_TOOL_CALLS)
+                            .append(" lượt gọi công cụ. KHÔNG gọi thêm. Hãy trả JSON kết quả cuối cùng ngay.\n");
+                    continue;
+                }
+                toolCalls++;
+                String tool = node.path("tool").asText("");
+                String result = toolsService.chayCongCu(projectId, commitSha, tool, node.path("args"));
+                if (result.length() > MAX_TOOL_RESULT_CHARS) {
+                    result = result.substring(0, MAX_TOOL_RESULT_CHARS) + "\n...(đã cắt bớt)";
+                }
+                convo.append("\n[LƯỢT GỌI CÔNG CỤ ").append(toolCalls).append('/').append(MAX_TOOL_CALLS).append("] ")
+                        .append(tool).append(' ').append(node.path("args")).append("\n[KẾT QUẢ]\n")
+                        .append(result).append('\n');
+                continue;
+            }
+
+            if (!node.has("answer") || !node.has("found")) {
+                convo.append("\n[HỆ THỐNG] JSON thiếu trường answer/found. Trả về đúng định dạng quy định.\n");
+                continue;
+            }
+
+            FinalAnswer fa = readFinalAnswer(node);
+            if (!fa.found()) {
+                return v2Response(NOT_FOUND_MSG, List.of(), false, null, toolCalls, 0);
+            }
+            if (fa.answer().isBlank() || looksLikeEmbeddedToolCall(fa.answer())) {
+                convo.append("\n[HỆ THỐNG] Trường answer rỗng hoặc chứa lệnh gọi tool. Hãy viết lại câu trả lời.\n");
+                continue;
+            }
+            lastFinal = fa;
+
+            CitationVerifier.Report report = citationVerifier.verifyAll(projectId, commitSha, fa.citations());
+            boolean noCitation = fa.citations().isEmpty();
+            if (report.invalid().isEmpty() && !noCitation) {
+                String enriched = ensureInlineCitationInAnswer(fa.answer(), fa.citations());
+                return v2Response(enriched, fa.citations(), true, null, toolCalls, 0);
+            }
+            if (verifyRounds < MAX_VERIFY_ROUNDS) {
+                verifyRounds++;
+                convo.append("\n[KIỂM CHỨNG TRÍCH DẪN - vòng ").append(verifyRounds).append('/').append(MAX_VERIFY_ROUNDS).append("]\n");
+                if (noCitation) {
+                    convo.append("- found=true nhưng không có citation nào. Hãy đọc lại code và cung cấp citation hợp lệ.\n");
+                }
+                for (CitationVerifier.Result r : report.invalid()) {
+                    Citation c = r.citation();
+                    convo.append("- ").append(c == null ? "?" : c.filePath() + ":" + c.startLine() + "-" + c.endLine())
+                            .append(" SAI: ").append(r.reason()).append('\n');
+                }
+                convo.append("Hãy gọi công cụ doc_lai_dong_code_goc để đọc lại đúng file/dòng rồi viết lại JSON kết quả với citation chính xác.");
+                if (toolCalls >= MAX_TOOL_CALLS) {
+                    convo.append(" (Đã hết lượt gọi công cụ: hãy sửa dựa trên tổng số dòng nêu trên và nội dung đã đọc.)");
+                }
+                convo.append('\n');
+                continue;
+            }
+            return dropUnverified(fa, report, toolCalls);
+        }
+
+        if (lastFinal != null) {
+            return dropUnverified(lastFinal, citationVerifier.verifyAll(projectId, commitSha, lastFinal.citations()), toolCalls);
+        }
+        // Không có câu trả lời cuối hợp lệ: tuyệt đối không lộ JSON tool thô
+        return v2Response(NOT_FOUND_MSG, List.of(), false, UNVERIFIED_WARNING, toolCalls, 0);
+    }
+
+    private ChatResponse dropUnverified(FinalAnswer fa, CitationVerifier.Report report, int toolCalls) {
+        String answer = fa.answer();
+        for (CitationVerifier.Result r : report.invalid()) {
+            Citation c = r.citation();
+            if (c != null) {
+                answer = answer.replace("[" + c.filePath() + ":" + c.startLine() + "-" + c.endLine() + "]", "").trim();
+            }
+        }
+        return v2Response(answer, report.validCitations(), true, UNVERIFIED_WARNING, toolCalls, report.invalid().size());
+    }
+
+    private ChatResponse v2Response(String answer, List<Citation> citations, boolean found, String warning,
+                                    int toolCalls, int removed) {
+        if (!found) {
+            return new ChatResponse(NOT_FOUND_MSG, List.of(), false, warning, "v2", llmClient.modelName(), toolCalls, removed);
+        }
+        return new ChatResponse(answer, List.copyOf(citations), true, warning, "v2", llmClient.modelName(), toolCalls, removed);
+    }
+
+    private FinalAnswer readFinalAnswer(JsonNode node) {
+        boolean found = node.path("found").asBoolean(false);
+        String answer = node.path("answer").asText("").trim();
+        Map<String, Citation> map = new LinkedHashMap<>();
+        if (node.path("citations").isArray()) {
+            for (JsonNode c : node.get("citations")) {
+                Citation parsed = null;
+                if (c.isTextual()) {
+                    parsed = parseCitationString(c.asText());
+                } else if (c.isObject()) {
+                    parsed = new Citation(normalizeCitationPath(c.path("file_path").asText("")),
+                            c.path("start_line").asInt(0), c.path("end_line").asInt(0));
+                }
+                if (parsed != null && !parsed.filePath().isBlank()) {
+                    map.putIfAbsent(parsed.filePath() + ":" + parsed.startLine() + "-" + parsed.endLine(), parsed);
+                }
+            }
+        }
+        for (Citation inline : extractInlineCitations(answer)) {
+            map.putIfAbsent(inline.filePath() + ":" + inline.startLine() + "-" + inline.endLine(), inline);
+        }
+        return new FinalAnswer(answer, new ArrayList<>(map.values()), found);
+    }
+
+    private static final Pattern CITATION_STRING = Pattern.compile("^\\s*\\[?(.+?):(\\d+)(?:-(\\d+))?]?\\s*$");
+
+    private Citation parseCitationString(String s) {
+        Matcher m = CITATION_STRING.matcher(s == null ? "" : s);
+        if (!m.matches()) {
+            return null;
+        }
+        int start = Integer.parseInt(m.group(2));
+        int end = m.group(3) != null ? Integer.parseInt(m.group(3)) : start;
+        return new Citation(normalizeCitationPath(m.group(1)), start, end);
+    }
+
     /**
      * Luồng Chat v1:
      * Câu hỏi -> truy xuất ngữ cảnh tài liệu + node mã nguồn -> đưa vào prompt v1 -> ép trả JSON { answer, citations, found }.
      */
-    public ChatResponse ask(Long projectId, String repoUrl, String commitSha, String question) {
+    ChatResponse askV1(Long projectId, String repoUrl, String commitSha, String question) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("Câu hỏi không được để trống");
         }
