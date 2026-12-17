@@ -2,25 +2,16 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { fetchCodeSnippet } from '../api/codeApi';
+import { fetchDriftAlerts, type DriftAlertItem } from '../api/driftApi';
 import CodeViewer from '../components/CodeViewer';
 import DocTree, { type DocTreeItem } from '../components/DocTree';
 import MarkdownView from '../components/MarkdownView';
 import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
+import { useOptionalAuth } from '../context/AuthContext';
+import { MOCK_LARGE_JOB_RESULT, getMockSourceCode } from '../data/mockDocsData';
 import {
-  MOCK_LARGE_JOB_RESULT,
-  buildMockJobResultForProject,
-  getMockDriftAlertsForProject,
-  getMockSourceCode,
-} from '../data/mockDocsData';
-import {
-  MOCK_LIBRARY_PROJECTS,
-  type LibraryProject,
-} from '../data/mockLibraryData';
-import {
-  findDriftAlertForDoc,
   normalizeSpecs,
   type CodeMapNode,
-  type DriftAlert,
   type JobResultData,
   type OpenCodeFn,
 } from '../types/docs';
@@ -71,42 +62,19 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   const location = useLocation();
   const { projectId: routeProjectId } = useParams<{ projectId?: string }>();
   const analyzeCtx = useOptionalAnalyzeContext();
-  const locationState = location.state as {
-    jobResult?: JobResultData;
-    project?: LibraryProject;
-  } | null;
-  const navResult = locationState?.jobResult;
-  const routeLibraryProject = useMemo(() => {
-    if (!routeProjectId) {
-      return undefined;
-    }
-    return (
-      locationState?.project ??
-      MOCK_LIBRARY_PROJECTS.find((p) => p.projectId === routeProjectId)
-    );
-  }, [locationState?.project, routeProjectId]);
-
+  const auth = useOptionalAuth();
+  const canManageDriftAndAnalyze = auth ? auth.hasRole('DEV', 'ADMIN') : true;
+  const navResult = (location.state as { jobResult?: JobResultData } | null)?.jobResult;
   // /docs?demo=large: nạp bộ ~26 tài liệu mẫu để kiểm thử (không ảnh hưởng chế độ chạy thật)
   const isDemo = new URLSearchParams(location.search).get('demo') === 'large';
   const contextResult = !isDemo && !routeProjectId ? analyzeCtx?.state.result : undefined;
-  const libraryFallbackData = useMemo(
-    () =>
-      routeLibraryProject ? buildMockJobResultForProject(routeLibraryProject) : undefined,
-    [routeLibraryProject]
-  );
   const initialData =
-    initialDataProp ??
-    navResult ??
-    (isDemo ? MOCK_LARGE_JOB_RESULT : undefined) ??
-    contextResult;
-  const resolvedInitialData = initialData ?? libraryFallbackData;
-  const [jobData, setJobData] = useState<JobResultData>(
-    resolvedInitialData ?? EMPTY_JOB_RESULT
-  );
+    initialDataProp ?? navResult ?? (isDemo ? MOCK_LARGE_JOB_RESULT : contextResult);
+  const [jobData, setJobData] = useState<JobResultData>(initialData ?? EMPTY_JOB_RESULT);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [selectedDocId, setSelectedDocId] = useState<string>(() => {
-    const docs = (resolvedInitialData ?? EMPTY_JOB_RESULT).documents;
-    if (!isDemo && !routeProjectId && analyzeCtx?.selectedDocId && docs.some((d) => d.doc_id === analyzeCtx.selectedDocId)) {
+    const docs = (initialData ?? EMPTY_JOB_RESULT).documents;
+    if (!isDemo && analyzeCtx?.selectedDocId && docs.some((d) => d.doc_id === analyzeCtx.selectedDocId)) {
       return analyzeCtx.selectedDocId;
     }
     return docs[0]?.doc_id ?? '';
@@ -115,20 +83,14 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   const [codeScrollKey, setCodeScrollKey] = useState<number>(0);
   const [isSidebarOpen, setIsSidebarOpen] = useState<boolean>(true);
   const [sidebarQuery, setSidebarQuery] = useState<string>('');
-  const [onlyStale, setOnlyStale] = useState<boolean>(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
-  const [isFetching, setIsFetching] = useState<boolean>(!resolvedInitialData);
+  const [isFetching, setIsFetching] = useState<boolean>(!initialData);
   const [isSwitchingDoc, setIsSwitchingDoc] = useState<boolean>(false);
   const [collapseToken, setCollapseToken] = useState<number>(0);
   const [isNodesExpanded, setIsNodesExpanded] = useState<boolean>(true);
   const [showAllSources, setShowAllSources] = useState<boolean>(false);
-  const [driftAlerts, setDriftAlerts] = useState<DriftAlert[]>(() =>
-    getMockDriftAlertsForProject(routeProjectId, (resolvedInitialData ?? EMPTY_JOB_RESULT).documents)
-  );
+  const [openDriftAlerts, setOpenDriftAlerts] = useState<DriftAlertItem[]>([]);
   const switchTimerRef = useRef<number | undefined>(undefined);
-  const analyzeCtxRef = useRef(analyzeCtx);
-  analyzeCtxRef.current = analyzeCtx;
-  const lastProjectScopeRef = useRef<string | null>(null);
 
   useEffect(() => () => window.clearTimeout(switchTimerRef.current), []);
 
@@ -171,80 +133,50 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   }, [analyzeCtx, isDemo, navResult]);
 
   useEffect(() => {
-    const projectScope = `${routeProjectId ?? ''}|${isDemo ? 'demo' : 'live'}`;
-    const projectChanged =
-      lastProjectScopeRef.current !== null && lastProjectScopeRef.current !== projectScope;
-    lastProjectScopeRef.current = projectScope;
-    if (projectChanged) {
-      setOnlyStale(false);
-    }
-
     if (initialData) {
       setJobData(initialData);
       setIsFetching(false);
       setLoadError(null);
       setSelectedDocId((prev) => {
-        if (!projectChanged && initialData.documents.some((doc) => doc.doc_id === prev)) {
+        if (initialData.documents.some((doc) => doc.doc_id === prev)) {
           return prev;
         }
-        const ctxDocId = analyzeCtxRef.current?.selectedDocId;
         if (
           !isDemo &&
-          !routeProjectId &&
-          ctxDocId &&
-          initialData.documents.some((doc) => doc.doc_id === ctxDocId)
+          analyzeCtx?.selectedDocId &&
+          initialData.documents.some((doc) => doc.doc_id === analyzeCtx.selectedDocId)
         ) {
-          return ctxDocId;
+          return analyzeCtx.selectedDocId;
         }
         return initialData.documents[0]?.doc_id ?? '';
       });
       return;
     }
 
-    let cancelled = false;
-    setLoadError(null);
-    if (libraryFallbackData) {
-      setJobData(libraryFallbackData);
-      setSelectedDocId((prev) =>
-        !projectChanged && libraryFallbackData.documents.some((doc) => doc.doc_id === prev)
-          ? prev
-          : libraryFallbackData.documents[0]?.doc_id ?? ''
-      );
-      setIsFetching(false);
-    } else {
-      setIsFetching(true);
-    }
     const docsEndpoint = routeProjectId
       ? `/api/docs?projectId=${encodeURIComponent(routeProjectId)}`
       : '/api/docs';
+
+    let cancelled = false;
+    setLoadError(null);
+    setIsFetching(true);
     apiFetch<JobResultData>(docsEndpoint)
       .then((data) => {
         if (!cancelled && data && Array.isArray(data.documents) && data.documents.length > 0) {
           setJobData(data);
-          setSelectedDocId((prev) =>
-            !projectChanged && data.documents.some((doc) => doc.doc_id === prev)
-              ? prev
-              : data.documents[0].doc_id
-          );
+          setSelectedDocId(data.documents[0].doc_id);
           if (!routeProjectId) {
-            analyzeCtxRef.current?.setExternalResult(data);
+            analyzeCtx?.setExternalResult(data);
           }
+        } else if (!cancelled && data && (!Array.isArray(data.documents) || data.documents.length === 0)) {
+          setJobData(data);
+          setSelectedDocId('');
         }
       })
       .catch((err) => {
         if (!cancelled) {
-          if (libraryFallbackData) {
-            setJobData(libraryFallbackData);
-            setSelectedDocId((prev) =>
-              !projectChanged && libraryFallbackData.documents.some((doc) => doc.doc_id === prev)
-                ? prev
-                : libraryFallbackData.documents[0]?.doc_id ?? ''
-            );
-            setLoadError(null);
-            return;
-          }
           setLoadError(
-            `Không thể tải tài liệu từ Backend (${err instanceof Error ? err.message : 'lỗi kết nối'}). Hãy kiểm tra Backend đang chạy hoặc quay lại Trang chủ để phân tích dự án.`
+            `Không thể tải tài liệu từ Backend (${err instanceof Error ? err.message : 'lỗi kết nối'}). Hãy kiểm tra Backend đang chạy hoặc quay lại Kho tài liệu.`
           );
         }
       })
@@ -257,7 +189,33 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     return () => {
       cancelled = true;
     };
-  }, [initialData, isDemo, libraryFallbackData, routeProjectId]);
+  }, [analyzeCtx, initialData, isDemo, routeProjectId]);
+
+  const jobProjectId = (jobData as JobResultData & { project_id?: number; projectId?: number }).project_id
+    ?? (jobData as JobResultData & { projectId?: number }).projectId;
+  const effectiveProjectId = routeProjectId ?? jobProjectId ?? (jobData.documents.length > 0 ? 1 : undefined);
+
+  useEffect(() => {
+    if (isDemo || !effectiveProjectId) {
+      setOpenDriftAlerts([]);
+      return;
+    }
+    const controller = new AbortController();
+    fetchDriftAlerts(effectiveProjectId, 'OPEN', controller.signal)
+      .then((res) => {
+        if (!res.usingMock) {
+          setOpenDriftAlerts(res.alerts);
+        } else {
+          setOpenDriftAlerts([]);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setOpenDriftAlerts([]);
+        }
+      });
+    return () => controller.abort();
+  }, [effectiveProjectId, isDemo]);
 
   const treeItems: DocTreeItem[] = useMemo(
     () =>
@@ -285,6 +243,11 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     [jobData.documents, selectedDocId]
   );
 
+  const activeDocDriftAlert = useMemo(() => {
+    if (!activeDoc) return null;
+    return openDriftAlerts.find((a) => a.docId === activeDoc.doc_id) ?? null;
+  }, [activeDoc, openDriftAlerts]);
+
   const activeSourceNodes = useMemo(() => {
     if (!activeDoc) {
       return [];
@@ -297,52 +260,17 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
 
   const normalizedQuery = sidebarQuery.trim().toLowerCase();
 
-  const { staleDocIdSet, staleDocPathSet } = useMemo(() => {
-    const idSet = new Set<string>();
-    const pathSet = new Set<string>();
-    for (const alert of driftAlerts) {
-      if (!alert.isStale) {
-        continue;
-      }
-      if (alert.docId) {
-        idSet.add(alert.docId);
-      }
-      if (alert.docPath) {
-        pathSet.add(alert.docPath);
-      }
-    }
-    return { staleDocIdSet: idSet, staleDocPathSet: pathSet };
-  }, [driftAlerts]);
-
-  const staleDocCount = useMemo(
-    () =>
-      treeItems.filter(
-        (item) => staleDocIdSet.has(item.docId) || staleDocPathSet.has(item.path)
-      ).length,
-    [treeItems, staleDocIdSet, staleDocPathSet]
-  );
-
-  const effectiveOnlyStale = onlyStale && staleDocCount > 0;
-
   const filteredTreeItems = useMemo(() => {
-    return treeItems.filter((item) => {
-      if (
-        effectiveOnlyStale &&
-        !staleDocIdSet.has(item.docId) &&
-        !staleDocPathSet.has(item.path)
-      ) {
-        return false;
-      }
-      if (!normalizedQuery) {
-        return true;
-      }
-      return (
+    if (!normalizedQuery) {
+      return treeItems;
+    }
+    return treeItems.filter(
+      (item) =>
         item.path.toLowerCase().includes(normalizedQuery) ||
         item.title.toLowerCase().includes(normalizedQuery) ||
         item.docId.toLowerCase().includes(normalizedQuery)
-      );
-    });
-  }, [treeItems, effectiveOnlyStale, staleDocIdSet, staleDocPathSet, normalizedQuery]);
+    );
+  }, [treeItems, normalizedQuery]);
 
   const filteredSourceNodes = useMemo(() => {
     if (!normalizedQuery) {
@@ -396,7 +324,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
       return;
     }
 
-    if (isDemo || Boolean(libraryFallbackData)) {
+    if (isDemo) {
       setLoadedCode({
         code: getMockSourceCode(activeCodeTarget.filePath),
         baseLine: 1,
@@ -407,9 +335,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     }
 
     const controller = new AbortController();
-    const projectId = String(
-      routeProjectId ?? (jobData as { project_id?: number }).project_id ?? 1
-    );
+    const projectId = String((jobData as { project_id?: number }).project_id ?? 1);
 
     setLoadedCode((prev) => ({ ...prev, isLoading: true, error: null }));
     fetchCodeSnippet({
@@ -442,7 +368,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
       });
 
     return () => controller.abort();
-  }, [activeCodeTarget, jobData, isDemo, libraryFallbackData, routeProjectId]);
+  }, [activeCodeTarget, jobData, isDemo]);
 
   const stableCodeMap = useMemo(() => jobData.code_map, [jobData.code_map]);
 
@@ -451,46 +377,9 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     [activeDoc]
   );
 
-  useEffect(() => {
-    const fallbackAlerts = getMockDriftAlertsForProject(routeProjectId, jobData.documents);
-    setDriftAlerts(fallbackAlerts);
-    if (isDemo) {
-      return;
-    }
-
-    let cancelled = false;
-    const projectId = String(
-      routeProjectId ?? (jobData as { project_id?: number }).project_id ?? 1
-    );
-    apiFetch<DriftAlert[] | { alerts?: DriftAlert[] }>(
-      `/api/projects/${encodeURIComponent(projectId)}/drift-alerts`
-    )
-      .then((res) => {
-        if (cancelled) {
-          return;
-        }
-        const list = Array.isArray(res) ? res : res?.alerts;
-        if (Array.isArray(list) && list.length > 0) {
-          setDriftAlerts(list);
-        }
-      })
-      .catch(() => {
-        // Giữ dữ liệu mẫu theo projectId khi backend chưa bật hoặc chưa có cảnh báo
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [isDemo, jobData, routeProjectId]);
-
   const orderedSpecs = useMemo(
     () => (activeDoc ? normalizeSpecs(activeDoc.specs) : []),
     [activeDoc]
-  );
-
-  const activeDriftAlert = useMemo(
-    () => findDriftAlertForDoc(driftAlerts, activeDoc),
-    [driftAlerts, activeDoc]
   );
 
   const isLoadingDoc = isFetching || isSwitchingDoc;
@@ -507,7 +396,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   const visibleSources = showAllSources ? resolvedSources : resolvedSources.slice(0, 4);
   const hiddenSourceCount = resolvedSources.length - visibleSources.length;
 
-  const shortCommit = jobData.commit_sha ? jobData.commit_sha.slice(0, 7) : '';
+  const shortCommit = jobData.commit_sha ? jobData.commit_sha.slice(0, 8) : '';
 
   const renderSpecsCard = (isInline: boolean) =>
     activeDoc ? (
@@ -645,32 +534,14 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
           <section className="sidebar-section sidebar-section--tree">
             <div className="sidebar-section-head">
               <h2 className="sidebar-section-title">Tài liệu</h2>
-              <div className="sidebar-section-actions">
-                {staleDocCount > 0 && (
-                  <button
-                    type="button"
-                    className={`sidebar-stale-filter-btn${effectiveOnlyStale ? ' is-active' : ''}`}
-                    onClick={() => setOnlyStale((prev) => !prev)}
-                    aria-pressed={effectiveOnlyStale}
-                    title={
-                      effectiveOnlyStale
-                        ? 'Hiện lại toàn bộ tài liệu'
-                        : 'Chỉ hiện tài liệu có thể đã cũ'
-                    }
-                  >
-                    <span className="sidebar-stale-filter-dot" aria-hidden="true" />
-                    <span>Cũ ({staleDocCount})</span>
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="sidebar-collapse-btn"
-                  onClick={() => setCollapseToken((token) => token + 1)}
-                  title="Thu gọn tất cả thư mục"
-                >
-                  Thu gọn
-                </button>
-              </div>
+              <button
+                type="button"
+                className="sidebar-collapse-btn"
+                onClick={() => setCollapseToken((token) => token + 1)}
+                title="Thu gọn tất cả thư mục"
+              >
+                Thu gọn
+              </button>
             </div>
             <div className="sidebar-scroll">
               <DocTree
@@ -678,8 +549,6 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                 selectedDocId={activeDoc?.doc_id}
                 onSelect={handleSelectDoc}
                 collapseAllToken={collapseToken}
-                driftAlerts={driftAlerts}
-                forceExpandAll={effectiveOnlyStale}
               />
             </div>
           </section>
@@ -770,7 +639,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
               </div>
             ) : activeDoc ? (
               <>
-                {activeDriftAlert?.isStale && (
+                {activeDocDriftAlert && (
                   <aside
                     className="drift-alert"
                     role="alert"
@@ -781,37 +650,51 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                         <h2 id="drift-alert-heading" className="drift-alert-title">
                           Tài liệu có thể đã cũ
                         </h2>
-                        <span className="drift-alert-tag">
-                          {activeDriftAlert.detectedAt
-                            ? `lệch mã nguồn · ${activeDriftAlert.detectedAt}`
-                            : 'lệch mã nguồn'}
-                        </span>
+                        <span className="drift-alert-tag">{activeDocDriftAlert.severity}</span>
                       </div>
 
-                      <p className="drift-alert-body">{activeDriftAlert.reason}</p>
+                      <p className="drift-alert-body">
+                        {activeDocDriftAlert.reason}
+                        {activeDocDriftAlert.filePath && (
+                          <>
+                            {' '}
+                            (File: <code>{activeDocDriftAlert.filePath}</code>
+                            {activeDocDriftAlert.baseCommitSha && activeDocDriftAlert.headCommitSha && (
+                              <>
+                                , Commit: <code>{activeDocDriftAlert.baseCommitSha.slice(0, 7)}</code> →{' '}
+                                <code>{activeDocDriftAlert.headCommitSha.slice(0, 7)}</code>
+                              </>
+                            )}
+                            )
+                          </>
+                        )}
+                      </p>
                     </div>
 
                     <div className="drift-alert-actions">
-                      {activeDriftAlert.filePath &&
-                        typeof activeDriftAlert.startLine === 'number' &&
-                        typeof activeDriftAlert.endLine === 'number' && (
-                          <button
-                            type="button"
-                            className="drift-alert-btn drift-alert-btn--primary"
-                            onClick={() =>
-                              handleOpenCode(
-                                activeDriftAlert.filePath!,
-                                activeDriftAlert.startLine!,
-                                activeDriftAlert.endLine!
-                              )
-                            }
-                          >
-                            Xem chi tiết →
-                          </button>
-                        )}
-                      <Link to="/drift" className="drift-alert-btn drift-alert-btn--secondary">
-                        Kiểm tra Drift
-                      </Link>
+                      {activeDocDriftAlert.filePath && (
+                        <button
+                          type="button"
+                          className="drift-alert-btn drift-alert-btn--primary"
+                          onClick={() => {
+                            const matchedNode = activeDocDriftAlert.nodeId
+                              ? codeMapById.get(activeDocDriftAlert.nodeId)
+                              : undefined;
+                            handleOpenCode(
+                              activeDocDriftAlert.filePath!,
+                              matchedNode?.start_line ?? 1,
+                              matchedNode?.end_line ?? 50
+                            );
+                          }}
+                        >
+                          Xem chi tiết →
+                        </button>
+                      )}
+                      {canManageDriftAndAnalyze && (
+                        <Link to="/drift" className="drift-alert-btn drift-alert-btn--secondary">
+                          Kiểm tra Drift
+                        </Link>
+                      )}
                     </div>
                   </aside>
                 )}
@@ -899,11 +782,24 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                   <p style={{ color: '#dc2626', fontWeight: 500 }}>{loadError}</p>
                 ) : jobData.documents.length === 0 ? (
                   <p>
-                    Chưa có dự án nào được phân tích. Hãy vào{' '}
-                    <Link to="/" style={{ color: '#2563eb', fontWeight: 600 }}>
-                      Trang chủ
-                    </Link>{' '}
-                    để dán link GitHub và bấm Phân tích.
+                    Chưa có tài liệu nào cho dự án này.{' '}
+                    {canManageDriftAndAnalyze ? (
+                      <>
+                        Hãy vào{' '}
+                        <Link to="/analyze" style={{ color: '#2563eb', fontWeight: 600 }}>
+                          Phân tích dự án mới
+                        </Link>{' '}
+                        để dán link GitHub và bấm Phân tích.
+                      </>
+                    ) : (
+                      <>
+                        Hãy quay lại{' '}
+                        <Link to="/library" style={{ color: '#2563eb', fontWeight: 600 }}>
+                          Kho tài liệu
+                        </Link>{' '}
+                        để chọn dự án khác.
+                      </>
+                    )}
                   </p>
                 ) : (
                   <p>Chọn một tài liệu từ cây thư mục bên trái để xem nội dung.</p>

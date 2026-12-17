@@ -49,6 +49,32 @@ public class SourceFileRepository {
         return rows.stream().findFirst();
     }
 
+    /**
+     * Tìm các file trong source_files (đúng commit) có nội dung chứa {@code keyword} (không phân biệt hoa thường).
+     */
+    public java.util.List<SourceFileHit> searchContent(long projectId, String commitSha, String keyword, int limit) {
+        String escaped = keyword.toLowerCase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+        String sql = """
+            SELECT file_path, content, total_lines
+            FROM source_files
+            WHERE project_id = ?
+              AND commit_sha = ?
+              AND LOWER(content) LIKE ?
+            ORDER BY file_path
+            LIMIT ?
+            """;
+        return jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> new SourceFileHit(rs.getString("file_path"), rs.getString("content"), rs.getInt("total_lines")),
+                projectId,
+                commitSha,
+                "%" + escaped + "%",
+                Math.max(1, limit)
+        );
+    }
+
+    public record SourceFileHit(String filePath, String content, int totalLines) {}
+
     public Optional<String> findLatestCommitShaByProjectId(long projectId) {
         String sql = """
             SELECT latest_commit_sha

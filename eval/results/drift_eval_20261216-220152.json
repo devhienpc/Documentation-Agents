@@ -1,0 +1,168 @@
+{
+  "runTimestamp" : "2026-12-16 22:01:52",
+  "model" : "gemini-3.5-flash-lite",
+  "promptVersion" : "drift_v2",
+  "temperature" : 0.0,
+  "repeats" : 2,
+  "usingSampleCases" : true,
+  "usingTempInputBuilder" : true,
+  "totalInputCases" : 3,
+  "skippedAmbiguousCount" : 0,
+  "evaluatedCasesCount" : 3,
+  "labelDistribution" : {
+    "no_change" : 1,
+    "minor" : 1,
+    "major_drift" : 1
+  },
+  "warnings" : [ "Tổng số ca đánh giá là 3 (< 10): số liệu chỉ mang tính gợi ý." ],
+  "overallAccuracy" : {
+    "numerator" : 2,
+    "denominator" : 3,
+    "rate" : 0.6666666666666666
+  },
+  "confusionMatrix" : {
+    "no_change" : {
+      "no_change" : 1,
+      "minor" : 0,
+      "major_drift" : 0
+    },
+    "minor" : {
+      "no_change" : 0,
+      "minor" : 0,
+      "major_drift" : 0
+    },
+    "major_drift" : {
+      "no_change" : 0,
+      "minor" : 0,
+      "major_drift" : 1
+    }
+  },
+  "invalidCount" : 1,
+  "invalidRate" : {
+    "numerator" : 1,
+    "denominator" : 6,
+    "rate" : 0.16666666666666666
+  },
+  "perLabelMetrics" : {
+    "no_change" : {
+      "precision" : {
+        "numerator" : 1,
+        "denominator" : 1,
+        "rate" : 1.0
+      },
+      "recall" : {
+        "numerator" : 1,
+        "denominator" : 1,
+        "rate" : 1.0
+      }
+    },
+    "minor" : {
+      "precision" : {
+        "numerator" : 0,
+        "denominator" : 0,
+        "rate" : 0.0
+      },
+      "recall" : {
+        "numerator" : 0,
+        "denominator" : 1,
+        "rate" : 0.0
+      }
+    },
+    "major_drift" : {
+      "precision" : {
+        "numerator" : 1,
+        "denominator" : 1,
+        "rate" : 1.0
+      },
+      "recall" : {
+        "numerator" : 1,
+        "denominator" : 1,
+        "rate" : 1.0
+      }
+    }
+  },
+  "falseAlarmRate" : {
+    "numerator" : 0,
+    "denominator" : 2,
+    "rate" : 0.0
+  },
+  "missRate" : {
+    "numerator" : 0,
+    "denominator" : 1,
+    "rate" : 0.0
+  },
+  "docSelectionPrecision" : {
+    "numerator" : 1,
+    "denominator" : 1,
+    "rate" : 1.0
+  },
+  "docSelectionRecall" : {
+    "numerator" : 1,
+    "denominator" : 2,
+    "rate" : 0.5
+  },
+  "candidateCoverageRecall" : {
+    "numerator" : 1,
+    "denominator" : 2,
+    "rate" : 0.5
+  },
+  "inconsistentCasesCount" : 1,
+  "avgInputTokens" : null,
+  "avgOutputTokens" : null,
+  "avgLatencyMs" : 32429.5,
+  "prefilteredRunsCount" : 2,
+  "totalRunsCount" : 6,
+  "caseOutcomes" : [ {
+    "caseId" : "sample-01",
+    "description" : "Đổi thời hạn JWT token trong signToken từ 7d xuống 1d",
+    "trueLabel" : "major_drift",
+    "predictedLabel" : "major_drift",
+    "valid" : true,
+    "correct" : true,
+    "prefiltered" : false,
+    "inconsistentAcrossRepeats" : false,
+    "expectedAffectedDocIds" : [ "doc_fn_server_routes_auth_sign_token", "doc_module_feature_auth" ],
+    "candidateDocIds" : [ "doc_fn_server_routes_auth_sign_token", "doc_fn_server_routes_auth_ensure_database_ready", "doc_fn_server_routes_auth_post_api_auth_register", "doc_fn_server_routes_auth_post_api_auth_login" ],
+    "predictedAffectedDocIds" : [ "doc_fn_server_routes_auth_sign_token" ],
+    "modelReason" : "Hàm signToken trong mã nguồn đã thay đổi thời gian hết hạn của JWT từ 7 ngày ('7d') sang 1 ngày ('1d'), khiến tài liệu mô tả không còn phản ánh chính xác hành vi thực tế.",
+    "diffSnippet" : "diff --git a/server/routes/auth.js b/server/routes/auth.js index 1111111..2222222 100644 --- a/server/routes/auth.js +++ b/server/routes/aut...",
+    "error" : null,
+    "falseAlarm" : false,
+    "missedMajor" : false
+  }, {
+    "caseId" : "sample-02",
+    "description" : "Đổi tên biến cục bộ trong hàm isFutureDate",
+    "trueLabel" : "minor",
+    "predictedLabel" : null,
+    "valid" : false,
+    "correct" : false,
+    "prefiltered" : false,
+    "inconsistentAcrossRepeats" : true,
+    "expectedAffectedDocIds" : [ ],
+    "candidateDocIds" : [ "doc_fn_src_utils_dates_pad2", "doc_fn_src_utils_dates_date_from_key", "doc_fn_src_utils_dates_is_today", "doc_fn_src_utils_dates_is_future_date", "doc_fn_src_utils_dates_is_past_date", "doc_fn_src_utils_dates_format_date", "doc_fn_src_utils_dates_group_tasks_by_date", "doc_fn_src_utils_dates_to_date_key", "doc_fn_src_utils_dates_today_key" ],
+    "predictedAffectedDocIds" : [ ],
+    "modelReason" : null,
+    "diffSnippet" : "diff --git a/src/utils/dates.js b/src/utils/dates.js index 3333333..4444444 100644 --- a/src/utils/dates.js +++ b/src/utils/dates.js @@ -20,...",
+    "error" : "Lỗi gọi LLM: Lỗi gọi Gemini API với model 'gemini-3.5-flash-lite' (HTTP 503): {\n  \"error\": {\n    \"code\": 503,\n    \"message\": \"This model is currently experiencing high demand. Spikes in demand are usually temporary. Please try again later.\",\n    \"status\": \"UNAVAILABLE\"\n  }\n}\n",
+    "falseAlarm" : false,
+    "missedMajor" : false
+  }, {
+    "caseId" : "sample-03",
+    "description" : "Cập nhật hướng dẫn chạy local trong README.md (không có tài liệu code_map liên quan)",
+    "trueLabel" : "no_change",
+    "predictedLabel" : "no_change",
+    "valid" : true,
+    "correct" : true,
+    "prefiltered" : true,
+    "inconsistentAcrossRepeats" : false,
+    "expectedAffectedDocIds" : [ ],
+    "candidateDocIds" : [ ],
+    "predictedAffectedDocIds" : [ ],
+    "modelReason" : "Không có tài liệu liên quan đến các phần mã nguồn bị thay đổi.",
+    "diffSnippet" : "diff --git a/README.md b/README.md index 5555555..6666666 100644 --- a/README.md +++ b/README.md @@ -1,3 +1,4 @@ # TodoAppCloud +Run `npm in...",
+    "error" : null,
+    "falseAlarm" : false,
+    "missedMajor" : false
+  } ],
+  "promptSuggestions" : [ "Độ phủ tài liệu ứng viên (`relatedDocs`) đạt 1/2 (50.00%) (< 100%): cần kiểm tra lại bước đối chiếu diff (`EvalDriftInputBuilder` / `DiffMapper`) trước khi chỉnh prompt." ]
+}

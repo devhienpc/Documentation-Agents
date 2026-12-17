@@ -1,6 +1,3 @@
-/**
- * Một dự án đã phân tích trong Kho tài liệu (chuẩn bị sẵn cho GET /api/library).
- */
 export interface LibraryProject {
   projectId: string;
   name: string;
@@ -10,13 +7,7 @@ export interface LibraryProject {
   analyzedAt: string;
   totalDocs: number;
   staleCount: number;
-}
-
-/**
- * Cấu trúc phản hồi kỳ vọng từ endpoint GET /api/library.
- */
-export interface LibraryResponse {
-  projects: LibraryProject[];
+  status?: string;
 }
 
 export const MOCK_LIBRARY_PROJECTS: LibraryProject[] = [
@@ -29,6 +20,7 @@ export const MOCK_LIBRARY_PROJECTS: LibraryProject[] = [
     analyzedAt: '2026-12-15',
     totalDocs: 26,
     staleCount: 3,
+    status: 'READY',
   },
   {
     projectId: '2',
@@ -39,6 +31,7 @@ export const MOCK_LIBRARY_PROJECTS: LibraryProject[] = [
     analyzedAt: '2026-12-14',
     totalDocs: 18,
     staleCount: 0,
+    status: 'READY',
   },
   {
     projectId: '3',
@@ -49,6 +42,7 @@ export const MOCK_LIBRARY_PROJECTS: LibraryProject[] = [
     analyzedAt: '2026-12-12',
     totalDocs: 42,
     staleCount: 5,
+    status: 'READY',
   },
   {
     projectId: '4',
@@ -59,5 +53,6 @@ export const MOCK_LIBRARY_PROJECTS: LibraryProject[] = [
     analyzedAt: '2026-12-10',
     totalDocs: 14,
     staleCount: 0,
+    status: 'READY',
   },
 ];

@@ -76,4 +76,52 @@ describe('sendChatMessage', () => {
       kind: 'network',
     });
   });
+
+  it('preserves unverified citation flag, warning, and toolCallsCount in Chat v2 response', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          found: true,
+          answer: 'Xem `loginHandler` [server/routes/auth.js:9-28].',
+          warning: 'Cảnh báo: trích dẫn chưa xác minh',
+          unverifiedCitationsRemoved: 1,
+          toolCallsCount: 3,
+          citations: [
+            { file_path: 'server/routes/auth.js', start_line: 9, end_line: 28, verified: false },
+          ],
+        }),
+      })
+    );
+
+    const res = await sendChatMessage({ projectId: '1', question: 'Đăng nhập?' });
+    expect(res).toEqual({
+      found: true,
+      answer: 'Xem `loginHandler` [server/routes/auth.js:9-28].',
+      warning: 'Cảnh báo: trích dẫn chưa xác minh',
+      unverifiedCitationsRemoved: 1,
+      toolCallsCount: 3,
+      citations: [
+        { filePath: 'server/routes/auth.js', startLine: 9, endLine: 28, verified: false },
+      ],
+    });
+  });
+
+  it('throws forbidden ApiError on HTTP 403 response', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 403,
+        json: async () => ({ message: 'Bạn không có quyền sử dụng chức năng này' }),
+      })
+    );
+
+    await expect(sendChatMessage({ projectId: '1', question: 'Test' })).rejects.toMatchObject({
+      kind: 'forbidden',
+      status: 403,
+    });
+  });
 });

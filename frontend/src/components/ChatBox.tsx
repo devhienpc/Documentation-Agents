@@ -15,6 +15,9 @@ export interface ChatMessageItem {
   content: string;
   citations?: ParsedCitation[];
   notFound?: boolean;
+  warning?: string;
+  unverifiedCitationsRemoved?: number;
+  toolCallsCount?: number;
   timestamp?: string;
 }
 
@@ -183,7 +186,20 @@ export default function ChatBox({
   const draft = draftValue !== undefined ? draftValue : localDraft;
   const setDraft = onDraftChange ?? setLocalDraft;
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null);
+  const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isLoading) {
+      setElapsedSeconds(0);
+      return;
+    }
+    setElapsedSeconds(0);
+    const timer = window.setInterval(() => {
+      setElapsedSeconds((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isLoading]);
 
   useEffect(() => {
     const el = messagesEndRef.current;
@@ -317,11 +333,32 @@ export default function ChatBox({
                 >
                   {msg.notFound ? (
                     <div className="chat-not-found" role="status">
-                      <div className="chat-not-found__badge">Không tìm thấy</div>
+                      <div className="chat-not-found__head">
+                        <span className="chat-not-found__icon" aria-hidden="true">
+                          <svg
+                            width="16"
+                            height="16"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          >
+                            <circle cx="11" cy="11" r="8" />
+                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                            <line x1="8" y1="11" x2="14" y2="11" />
+                          </svg>
+                        </span>
+                        <div className="chat-not-found__badge">Không tìm thấy thông tin</div>
+                      </div>
                       <p className="chat-not-found__message">{NOT_FOUND_CHAT_MESSAGE}</p>
                       {msg.content && msg.content.trim() !== NOT_FOUND_CHAT_MESSAGE && (
                         <p className="chat-not-found__detail">{msg.content}</p>
                       )}
+                      <p className="chat-not-found__hint">
+                        Gợi ý: Hãy thử hỏi theo tên hàm, đường dẫn file cụ thể, hoặc chọn một câu hỏi gợi ý bên dưới.
+                      </p>
                     </div>
                   ) : msg.role === 'assistant' ? (
                     <MessageTextWithCitations
@@ -332,6 +369,27 @@ export default function ChatBox({
                   ) : (
                     <p className="chat-bubble__paragraph">{msg.content}</p>
                   )}
+
+                  {msg.role === 'assistant' &&
+                    (Boolean(msg.warning) ||
+                      (msg.unverifiedCitationsRemoved ?? 0) > 0 ||
+                      resolvedCitations.some((c) => c.verified === false)) && (
+                      <div className="chat-unverified-warning" role="status">
+                        <span className="chat-unverified-warning__badge">
+                          ⚠ Trích dẫn chưa xác minh
+                        </span>
+                        <p className="chat-unverified-warning__text">
+                          {msg.warning ||
+                            'Một số trích dẫn chưa được xác minh trong mã nguồn hiện tại. Vui lòng kiểm tra lại dòng code trước khi áp dụng.'}
+                          {(msg.unverifiedCitationsRemoved ?? 0) > 0 && (
+                            <span>
+                              {' '}
+                              ({msg.unverifiedCitationsRemoved} trích dẫn không hợp lệ đã được lọc bỏ.)
+                            </span>
+                          )}
+                        </p>
+                      </div>
+                    )}
 
                   {resolvedCitations.length > 0 && (
                     <div className="chat-citations" aria-label="Danh sách trích dẫn mã nguồn">
@@ -353,6 +411,14 @@ export default function ChatBox({
                       </div>
                     </div>
                   )}
+
+                  {msg.role === 'assistant' &&
+                    typeof msg.toolCallsCount === 'number' &&
+                    msg.toolCallsCount > 0 && (
+                      <div className="chat-tool-meta">
+                        Đã gọi {msg.toolCallsCount} lượt công cụ tra cứu mã nguồn
+                      </div>
+                    )}
                 </div>
               </article>
             );
@@ -364,13 +430,20 @@ export default function ChatBox({
             <div className="chat-message__meta">
               <span className="chat-message__sender">Trợ lý tài liệu</span>
             </div>
-            <div className="chat-bubble chat-bubble--assistant chat-bubble--loading">
+            <div className="chat-bubble chat-bubble--assistant chat-bubble--loading chat-bubble--tool-wait">
               <span className="chat-loading-dots" aria-hidden="true">
                 <span />
                 <span />
                 <span />
               </span>
-              <span>Đang trả lời...</span>
+              <div className="chat-tool-wait-body">
+                <span className="chat-tool-wait-text">
+                  AI đang gọi công cụ phân tích, quá trình này có thể mất vài giây...
+                </span>
+                {elapsedSeconds > 0 && (
+                  <span className="chat-tool-wait-timer">Đã chờ {elapsedSeconds}s</span>
+                )}
+              </div>
             </div>
           </div>
         )}

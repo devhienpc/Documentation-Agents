@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import com.example.docsportal.code.DriftAnalysisService;
 import org.springframework.web.bind.annotation.PathVariable;
+import com.fasterxml.jackson.annotation.JsonAlias;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -43,10 +44,18 @@ public class ProjectController {
     ) {
     }
     public record DriftCheckRequest(
-            @JsonProperty("base_commit_sha")
+            @JsonProperty("owner")
+            String owner,
+
+            @JsonProperty("repo")
+            String repo,
+
+            @JsonProperty("base_sha")
+            @JsonAlias("base_commit_sha")
             String baseCommitSha,
 
-            @JsonProperty("head_commit_sha")
+            @JsonProperty("case_sha")
+            @JsonAlias("head_commit_sha")
             String headCommitSha
     ) {}
 
@@ -103,25 +112,46 @@ public class ProjectController {
     ) {
         if (request == null
                 || request.baseCommitSha() == null
-                || request.baseCommitSha().isBlank()
-                || request.headCommitSha() == null
-                || request.headCommitSha().isBlank()) {
+                || request.headCommitSha() == null) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "base_commit_sha và head_commit_sha không được để trống"
+                    "base_sha and case_sha are required"
             );
         }
 
-        String baseCommit = request.baseCommitSha().trim();
-        String headCommit = request.headCommitSha().trim();
+        String baseSha = request.baseCommitSha()
+                .trim()
+                .toLowerCase(java.util.Locale.ROOT);
 
-        if (!baseCommit.matches("[0-9a-fA-F]{40}")
-                || !headCommit.matches("[0-9a-fA-F]{40}")) {
+        String caseSha = request.headCommitSha()
+                .trim()
+                .toLowerCase(java.util.Locale.ROOT);
+
+        if (!baseSha.matches("[0-9a-f]{40}")
+                || !caseSha.matches("[0-9a-f]{40}")) {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "Commit SHA phải gồm 40 ký tự hexadecimal"
+                    "Commit SHA must contain 40 hexadecimal characters"
+            );
+        }
+
+        String owner = request.owner() == null
+                ? null : request.owner().trim();
+
+        String repo = request.repo() == null
+                ? null : request.repo().trim();
+
+        boolean legacyRequest = owner == null && repo == null;
+
+        if (!legacyRequest &&
+                (owner == null || owner.isBlank()
+                        || repo == null || repo.isBlank())) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "owner and repo must be provided together"
             );
         }
 
@@ -129,22 +159,40 @@ public class ProjectController {
                 .findProjectById(projectId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
-                        "Không tìm thấy projectId=" + projectId
+                        "Project not found: " + projectId
                 ));
 
         DriftAnalysisService.DriftResult result;
 
         try {
-            result = driftAnalysisService.analyzeDrift(
-                    projectId,
-                    project.repoUrl(),
-                    baseCommit.toLowerCase(java.util.Locale.ROOT),
-                    headCommit.toLowerCase(java.util.Locale.ROOT)
+            if (legacyRequest) {
+                result = driftAnalysisService.analyzeDrift(
+                        projectId,
+                        project.repoUrl(),
+                        baseSha,
+                        caseSha
+                );
+            } else {
+                result = driftAnalysisService.analyzeDrift(
+                        projectId,
+                        owner,
+                        repo,
+                        baseSha,
+                        caseSha
+                );
+            }
+
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    ex.getMessage(),
+                    ex
             );
+
         } catch (IllegalStateException ex) {
             throw new ResponseStatusException(
                     HttpStatus.UNPROCESSABLE_ENTITY,
-                    "Không thể phân tích drift hoặc thiếu snapshot",
+                    "Cannot analyze drift or missing base snapshot",
                     ex
             );
         }
@@ -152,10 +200,21 @@ public class ProjectController {
         Map<String, Object> response = new LinkedHashMap<>();
 
         response.put("project_id", result.projectId());
+
+        response.put("owner", owner);
+        response.put("repo", repo);
+
+        response.put("base_sha", result.baseCommitSha());
+        response.put("case_sha", result.headCommitSha());
+
+        // Keep backward compatibility
         response.put("base_commit_sha", result.baseCommitSha());
         response.put("head_commit_sha", result.headCommitSha());
+
         response.put("affected_nodes", result.affectedNodes());
         response.put("affected_doc_ids", result.affectedDocIds());
+        response.put("changed_files", result.changedFiles());
+        response.put("diff", result.diff());
 
         return response;
     }

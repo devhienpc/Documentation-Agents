@@ -24,13 +24,55 @@ public class IngestionRepository {
         }
     }
 
-    // Tạo mới bản ghi project với trạng thái ban đầu là processing.
+    // Tạo mới bản ghi project với trạng thái ban đầu là analyzing.
     public void insertProject(String repoUrl, String name) {
         String sql = """
                 INSERT INTO projects (repo_url, name, status)
-                VALUES (?, ?, 'processing')
+                VALUES (?, ?, 'analyzing')
                 """;
         jdbcTemplate.update(sql, repoUrl, name);
+    }
+
+    // Cập nhật trạng thái project (analyzing, ready, failed).
+    public void updateProjectStatus(Long projectId, ProjectStatus status) {
+        String sql = """
+            UPDATE projects
+            SET status = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """;
+        jdbcTemplate.update(sql, status.value(), projectId);
+    }
+
+    public Long findProjectIdByRepoUrlAndBranch(String repoUrl, String branch) {
+        try {
+            return jdbcTemplate.queryForObject(
+                    "SELECT id FROM projects WHERE repo_url = ? AND branch = ?",
+                    Long.class,
+                    repoUrl,
+                    branch
+            );
+        } catch (EmptyResultDataAccessException ex) {
+            return null;
+        }
+    }
+
+    public void insertProject(String repoUrl, String name, String branch, Long createdBy) {
+        String sql = """
+            INSERT INTO projects (repo_url, name, display_name, branch, status, created_by)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """;
+        jdbcTemplate.update(sql, repoUrl, name, name, branch, ProjectStatus.ANALYZING.value(), createdBy);
+    }
+
+    public void updateProjectDisplayName(Long projectId, String displayName) {
+        String sql = """
+            UPDATE projects
+            SET display_name = ?,
+                updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+            """;
+        jdbcTemplate.update(sql, displayName, projectId);
     }
 
     // Thêm mới hoặc cập nhật thông tin job phân tích.
@@ -46,17 +88,18 @@ public class IngestionRepository {
         jdbcTemplate.update(sql, projectId, jobId, commitSha, status);
     }
 
-    // Cập nhật commit mới nhất, job mới nhất và trạng thái sẵn sàng cho project.
+    // Cập nhật commit mới nhất, job mới nhất, thời điểm phân tích và trạng thái ready cho project.
     public void updateProjectAfterIngest(Long projectId, String commitSha, String jobId) {
         String sql = """
                 UPDATE projects
                 SET latest_commit_sha = COALESCE(?, latest_commit_sha),
                     last_job_id = COALESCE(?, last_job_id),
-                    status = 'ready',
+                    last_analyzed_at = CURRENT_TIMESTAMP,
+                    status = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """;
-        jdbcTemplate.update(sql, commitSha, jobId, projectId);
+        jdbcTemplate.update(sql, commitSha, jobId, ProjectStatus.READY.value(), projectId);
     }
 
     // Thêm mới hoặc cập nhật một node trong bảng code_map_nodes.
@@ -219,5 +262,17 @@ public class IngestionRepository {
         String sql = "INSERT INTO node_calls (project_id, caller_pk, caller_node_id, callee_node_id, callee_pk, analysis_status) VALUES (?, ?, ?, ?, ?, ?) " +
                 "ON DUPLICATE KEY UPDATE caller_pk = VALUES(caller_pk), callee_pk = VALUES(callee_pk), analysis_status = VALUES(analysis_status)";
         jdbcTemplate.update(sql, projectId, callerPk, callerNodeId, calleeNodeId, calleePk, analysisStatus);
+    }
+    public void markProjectReady(Long projectId) {
+        jdbcTemplate.update(
+                """
+                UPDATE projects
+                SET status = 'ready',
+                    last_analyzed_at = CURRENT_TIMESTAMP,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """,
+                projectId
+        );
     }
 }

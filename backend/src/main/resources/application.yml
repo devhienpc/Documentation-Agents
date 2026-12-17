@@ -1,11 +1,11 @@
 server:
-  port: 8080
+  port: ${SERVER_PORT:8080}
 
 spring:
   application:
     name: docs-portal
   config:
-    import: optional:file:.env[.properties],optional:file:../.env[.properties]
+    import: file:../.env[.properties]
 
   datasource:
     url: ${DB_URL:jdbc:mysql://localhost:3306/docs_portal?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}
@@ -73,6 +73,11 @@ search:
   eval:
     questions-path: ${SEARCH_EVAL_QUESTIONS:eval/questions.json}
     results-dir: ${SEARCH_EVAL_RESULTS_DIR:eval/results}
+  expand-calls:
+    enabled: ${SEARCH_EXPAND_CALLS_ENABLED:false}
+    seed-top: ${SEARCH_EXPAND_CALLS_SEED_TOP:3}
+    decay: ${SEARCH_EXPAND_CALLS_DECAY:0.8}
+    max-extra: ${SEARCH_EXPAND_CALLS_MAX_EXTRA:3}
 
 # Cấu hình Embedding (fake | ollama | openai)
 embedding:
@@ -84,3 +89,22 @@ embedding:
   batch-size: ${EMBEDDING_BATCH_SIZE:16}
   timeout-ms: ${EMBEDDING_TIMEOUT_MS:15000}
 
+# Cấu hình phân loại Doc-Drift
+drift:
+  prompt-version: ${DRIFT_PROMPT_VERSION:drift_v2}
+  temperature: ${DRIFT_TEMPERATURE:0.0}
+  max-diff-chars-per-file: ${DRIFT_MAX_DIFF_CHARS_PER_FILE:6000}
+  max-total-chars: ${DRIFT_MAX_TOTAL_CHARS:20000}
+  max-doc-spec-chars: ${DRIFT_MAX_DOC_SPEC_CHARS:4000}
+  prefilter:
+    enabled: ${DRIFT_PREFILTER_ENABLED:true}
+
+security:
+  jwt:
+    secret: ${JWT_SECRET:change-this-dev-secret-key-at-least-32-chars-long}
+    expiration-ms: ${JWT_EXPIRATION_MS:86400000}
+  bootstrap-admin:
+    enabled: ${BOOTSTRAP_ADMIN_ENABLED:true}
+    username: ${BOOTSTRAP_ADMIN_USERNAME:admin}
+    email: ${BOOTSTRAP_ADMIN_EMAIL:admin@example.local}
+    password: ${BOOTSTRAP_ADMIN_PASSWORD:}

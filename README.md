@@ -60,6 +60,13 @@ Backend chạy tại `http://localhost:8080`. Kiểm tra healthcheck:
 curl http://localhost:8080/api/health
 ```
 
+#### Kích hoạt profile `dev` 
+Chạy ứng dụng ở thư mục backend với profile `dev` để tự khởi tạo sẵn tài khoản mẫu cho 3 vai trò (`VIEWER`, `DEV`, `ADMIN`):
+
+- **Windows (PowerShell / CMD):**
+  ```powershell
+  .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+
 ### 4. Chạy Frontend (React + Vite)
 
 ```bash

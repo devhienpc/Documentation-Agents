@@ -23,3 +23,10 @@ search:
 embedding:
   provider: fake
   dimension: 64
+
+security:
+  jwt:
+    secret: test-jwt-secret-key-at-least-32-characters-long
+    expiration-ms: 86400000
+  bootstrap-admin:
+    enabled: false

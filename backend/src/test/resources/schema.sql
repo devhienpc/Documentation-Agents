@@ -1,12 +1,28 @@
-CREATE TABLE IF NOT EXISTS projects (
+CREATE TABLE IF NOT EXISTS users (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
-    repo_url VARCHAR(512) NOT NULL UNIQUE,
-    name VARCHAR(255) NOT NULL,
-    latest_commit_sha VARCHAR(64),
-    last_job_id VARCHAR(128),
-    status VARCHAR(32) NOT NULL DEFAULT 'pending',
+    username VARCHAR(100) NOT NULL UNIQUE,
+    email VARCHAR(255) NULL UNIQUE,
+    password_hash VARCHAR(255) NOT NULL,
+    role VARCHAR(32) NOT NULL DEFAULT 'VIEWER',
+    enabled BOOLEAN NOT NULL DEFAULT TRUE,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS projects (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    repo_url VARCHAR(512) NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL DEFAULT 'project',
+    branch VARCHAR(255) NOT NULL DEFAULT 'main',
+    latest_commit_sha VARCHAR(64),
+    last_job_id VARCHAR(128),
+    status VARCHAR(32) NOT NULL DEFAULT 'analyzing',
+    last_analyzed_at TIMESTAMP NULL DEFAULT NULL,
+    created_by BIGINT NULL,
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (repo_url, branch)
 );
 
 CREATE TABLE IF NOT EXISTS documents (
@@ -18,6 +34,9 @@ CREATE TABLE IF NOT EXISTS documents (
     markdown LONGTEXT,
     mermaid_diagram TEXT,
     source_node_ids JSON,
+    is_stale TINYINT(1) NOT NULL DEFAULT 0,
+    stale_reason TEXT NULL,
+    source_commit_sha VARCHAR(40) NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_documents_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
     UNIQUE (project_id, doc_id)
@@ -72,10 +91,15 @@ CREATE TABLE IF NOT EXISTS chunks (
 CREATE TABLE IF NOT EXISTS chat_messages (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     project_id BIGINT NOT NULL,
+    user_id BIGINT NULL,
     session_id VARCHAR(128) NOT NULL,
     role VARCHAR(32) NOT NULL,
     content LONGTEXT NOT NULL,
     citations JSON NULL,
+    warning VARCHAR(255) NULL,
+    prompt_version VARCHAR(16) NULL,
+    model VARCHAR(128) NULL,
+    tool_calls_count INT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_chat_messages_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 );
@@ -118,6 +142,10 @@ CREATE TABLE IF NOT EXISTS drift_alerts (
     head_commit_sha VARCHAR(128) NULL,
     title VARCHAR(255) NOT NULL,
     reason TEXT NULL,
+    source_owner VARCHAR(39) NULL,
+    source_repo VARCHAR(100) NULL,
+    source_branch VARCHAR(255) NULL,
+    changed_files JSON NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT fk_drift_alerts_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
@@ -147,8 +175,8 @@ CREATE TABLE IF NOT EXISTS doc_source_nodes (
     UNIQUE (project_id, commit_sha, doc_id, node_id)
 );
 
-INSERT IGNORE INTO projects (id, repo_url, name, latest_commit_sha, status)
-VALUES (1, 'https://github.com/LeMinhSang2k5/TodoAppCloud.git', 'TodoAppCloud', '58629bb3d8713716511c1c59263c3f8c86816474', 'ready');
+INSERT IGNORE INTO projects (id, repo_url, name, display_name, branch, latest_commit_sha, status)
+VALUES (1, 'https://github.com/LeMinhSang2k5/TodoAppCloud.git', 'TodoAppCloud', 'TodoAppCloud', 'main', '58629bb3d8713716511c1c59263c3f8c86816474', 'ready');
 
 INSERT IGNORE INTO code_map_node_snapshots (project_id, commit_sha, node_id, name, file_path, start_line, end_line)
 VALUES (1, '58629bb3d8713716511c1c59263c3f8c86816474', 'fn_server_middleware_auth_require_auth', 'requireAuth', 'server/middleware/auth.js', 5, 19);

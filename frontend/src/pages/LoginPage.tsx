@@ -29,9 +29,9 @@ function resolveRedirectTarget(
  * và thông báo lỗi rõ ràng.
  */
 export default function LoginPage() {
+  const { isAuthenticated, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated, login } = useAuth();
 
   const locationState = location.state as {
     from?: string;
@@ -57,7 +57,7 @@ export default function LoginPage() {
     return <Navigate to={target} replace />;
   }
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
@@ -66,8 +66,8 @@ export default function LoginPage() {
     try {
       await login(identifier, password);
       const saved = consumeRedirectPath('/library');
-      const destination = resolveRedirectTarget(stateFrom, location.search, saved);
-      navigate(destination, { replace: true });
+      const target = resolveRedirectTarget(stateFrom, location.search, saved);
+      navigate(target, { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
         setErrorMessage(
@@ -75,7 +75,7 @@ export default function LoginPage() {
             ? 'Email, tên đăng nhập hoặc mật khẩu không chính xác.'
             : err.message
         );
-      } else if (err instanceof Error) {
+      } else if (err instanceof Error && err.message) {
         setErrorMessage(err.message);
       } else {
         setErrorMessage('Đăng nhập thất bại. Vui lòng thử lại.');
@@ -84,7 +84,6 @@ export default function LoginPage() {
       setIsSubmitting(false);
     }
   };
-
   return (
     <div className="login-page">
       <div className="login-card" role="region" aria-labelledby="login-heading">
@@ -94,7 +93,7 @@ export default function LoginPage() {
             Đăng nhập hệ thống
           </h1>
           <p className="login-subtitle">
-            Đăng nhập để truy cập kho tài liệu kỹ thuật và hỏi đáp mã nguồn.
+            Đăng nhập để truy cập Kho tài liệu kỹ thuật, phân tích dự án và hỏi đáp mã nguồn.
           </p>
         </div>
 
@@ -187,11 +186,7 @@ export default function LoginPage() {
             </div>
           )}
 
-          <button
-            type="submit"
-            className="login-submit"
-            disabled={isSubmitting}
-          >
+          <button type="submit" className="login-submit" disabled={isSubmitting}>
             {isSubmitting ? 'Đang đăng nhập...' : 'Đăng nhập'}
           </button>
         </form>
