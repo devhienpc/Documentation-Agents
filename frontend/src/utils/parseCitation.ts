@@ -2,6 +2,8 @@ export interface ParsedCitation {
   filePath: string;
   startLine: number;
   endLine: number;
+  verified?: boolean;
+  verificationReason?: string;
 }
 
 export interface SourceCodeNode {
@@ -163,7 +165,27 @@ export function normalizeCitation(input: unknown): ParsedCitation | null {
     return null;
   }
 
-  return { filePath, startLine, endLine };
+  const explicitUnverified =
+    record.verified === false ||
+    record.is_verified === false ||
+    record.unverified === true ||
+    (typeof record.status === 'string' && record.status.toUpperCase() === 'UNVERIFIED');
+
+  const reason =
+    typeof record.reason === 'string' && record.reason.trim()
+      ? record.reason.trim()
+      : typeof record.warning === 'string' && record.warning.trim()
+        ? record.warning.trim()
+        : undefined;
+
+  const result: ParsedCitation = { filePath, startLine, endLine };
+  if (explicitUnverified) {
+    result.verified = false;
+    if (reason) {
+      result.verificationReason = reason;
+    }
+  }
+  return result;
 }
 
 /**

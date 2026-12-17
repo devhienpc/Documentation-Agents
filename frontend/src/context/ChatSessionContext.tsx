@@ -17,6 +17,7 @@ import {
 import { ApiError } from '../api/client';
 import type { ChatMessageItem } from '../components/ChatBox';
 import { useOptionalAnalyzeContext } from './AnalyzeContext';
+import { useOptionalAuth } from './AuthContext';
 
 const CHAT_STORAGE_KEY = 'docs_portal_chat_session_v1';
 
@@ -87,6 +88,8 @@ const ChatSessionContext = createContext<ChatSessionContextValue | null>(null);
 export function ChatSessionProvider({ children }: { children: ReactNode }) {
   const initialStored = useMemo(() => loadStoredChat(), []);
   const analyzeCtx = useOptionalAnalyzeContext();
+  const auth = useOptionalAuth();
+  const canAccessChat = auth ? auth.isAuthenticated && auth.hasRole('DEV', 'ADMIN') : true;
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState<string>(initialStored?.projectId || '1');
@@ -161,10 +164,13 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   );
 
   useEffect(() => {
+    if (!canAccessChat) {
+      return;
+    }
     const controller = new AbortController();
     loadProjectsList(controller.signal);
     return () => controller.abort();
-  }, [loadProjectsList]);
+  }, [canAccessChat, loadProjectsList]);
 
   // Khi người dùng vừa phân tích xong một dự án mới ở Trang chủ, tự đồng bộ danh sách dự án
   const analyzedProjectId = (analyzeCtx?.state.result as { project_id?: number } | undefined)
@@ -246,6 +252,9 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
           content: reply.found ? reply.answer : NOT_FOUND_CHAT_MESSAGE,
           citations: reply.found ? reply.citations : undefined,
           notFound: !reply.found,
+          warning: reply.warning,
+          unverifiedCitationsRemoved: reply.unverifiedCitationsRemoved,
+          toolCallsCount: reply.toolCallsCount,
           timestamp: formatTimeNow(),
         };
 
@@ -287,8 +296,11 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   }, [lastQuestionByProject, projectId, sendQuestionForProject]);
 
   const refreshProjects = useCallback(() => {
+    if (!canAccessChat) {
+      return;
+    }
     loadProjectsList();
-  }, [loadProjectsList]);
+  }, [canAccessChat, loadProjectsList]);
 
   const messages = messagesByProject[projectId] ?? [];
   const draft = draftByProject[projectId] ?? '';

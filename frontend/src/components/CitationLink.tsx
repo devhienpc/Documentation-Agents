@@ -22,6 +22,8 @@ export default function CitationLink({
   const { state } = useCodeViewer();
   const label = formatCitation(citation.filePath, citation.startLine, citation.endLine);
 
+  const isUnverified = citation.verified === false;
+
   const isActive =
     state.isOpen &&
     state.filePath === citation.filePath &&
@@ -38,8 +40,14 @@ export default function CitationLink({
       type="button"
       onClick={handleClick}
       aria-pressed={isActive}
-      className={`citation-link citation-link--${variant}${isActive ? ' is-active' : ''}`}
-      title={`Mở mã nguồn ${citation.filePath} (dòng ${citation.startLine}–${citation.endLine})`}
+      className={`citation-link citation-link--${variant}${isActive ? ' is-active' : ''}${
+        isUnverified ? ' is-unverified' : ''
+      }`}
+      title={
+        isUnverified
+          ? `Trích dẫn chưa xác minh${citation.verificationReason ? `: ${citation.verificationReason}` : ''} — ${citation.filePath} (dòng ${citation.startLine}–${citation.endLine})`
+          : `Mở mã nguồn ${citation.filePath} (dòng ${citation.startLine}–${citation.endLine})`
+      }
     >
       {variant === 'chip' ? (
         <>
@@ -47,9 +55,17 @@ export default function CitationLink({
           <span className="citation-link__lines">
             :{citation.startLine}–{citation.endLine}
           </span>
+          {isUnverified && (
+            <span className="citation-unverified-tag">Chưa xác minh</span>
+          )}
         </>
       ) : (
-        label
+        <>
+          {label}
+          {isUnverified && (
+            <span className="citation-unverified-tag">Chưa xác minh</span>
+          )}
+        </>
       )}
     </button>
   );
