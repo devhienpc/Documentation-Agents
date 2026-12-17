@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ApiError } from '../api/client';
-import { fetchLibraryProjects } from '../api/libraryApi';
+import { ApiError, FORBIDDEN_MESSAGE } from '../api/client';
+import { deleteLibraryProject, fetchLibraryProjects } from '../api/libraryApi';
 import { useAuth } from '../context/AuthContext';
 import type { LibraryProject } from '../data/mockLibraryData';
 
@@ -19,20 +19,46 @@ function formatAnalyzedDate(rawDate: string): string {
   return `${day}/${month}/${year}`;
 }
 
+function TrashIcon() {
+  return (
+    <svg
+      width="14"
+      height="14"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <path d="M10 11v6" />
+      <path d="M14 11v6" />
+      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+    </svg>
+  );
+}
+
 /**
  * Trang Kho (/library):
  * Hiển thị danh sách các dự án đã phân tích.
- * VIEWER chỉ xem được Kho và mở đọc tài liệu; DEV và ADMIN có thêm nút chuyển tới Phân tích dự án mới.
+ * VIEWER chỉ xem được Kho và mở đọc tài liệu; DEV và ADMIN thấy thêm nút Phân tích dự án mới và nút Xóa repo.
  */
 export default function LibraryPage() {
   const navigate = useNavigate();
   const { hasRole } = useAuth();
-  const canAnalyze = hasRole('DEV', 'ADMIN');
+  const canManageProjects = hasRole('DEV', 'ADMIN');
 
   const [projects, setProjects] = useState<LibraryProject[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [usingMock, setUsingMock] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [deleteSuccessMsg, setDeleteSuccessMsg] = useState<string | null>(null);
+  const [deleteErrorMsg, setDeleteErrorMsg] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<LibraryProject | null>(null);
+  const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -66,6 +92,55 @@ export default function LibraryPage() {
     return () => controller.abort();
   }, []);
 
+  const handleOpenDeleteModal = (project: LibraryProject) => {
+    if (!canManageProjects || deletingProjectId !== null) {
+      return;
+    }
+    setDeleteErrorMsg(null);
+    setDeleteSuccessMsg(null);
+    setPendingDelete(project);
+  };
+
+  const handleCancelDelete = () => {
+    if (deletingProjectId !== null) {
+      return;
+    }
+    setPendingDelete(null);
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingDelete || !canManageProjects || deletingProjectId !== null) {
+      return;
+    }
+
+    const target = pendingDelete;
+    setDeletingProjectId(target.projectId);
+    setDeleteErrorMsg(null);
+    setDeleteSuccessMsg(null);
+
+    try {
+      await deleteLibraryProject(target.projectId, usingMock);
+      setProjects((prev) => prev.filter((item) => item.projectId !== target.projectId));
+      setPendingDelete(null);
+      setDeleteSuccessMsg(
+        `Đã xóa repo "${target.name}" khỏi Kho thành công.`
+      );
+    } catch (err) {
+      setPendingDelete(null);
+      if (err instanceof ApiError && err.kind === 'forbidden') {
+        setDeleteErrorMsg(
+          `Không thể xóa repo "${target.name}": ${FORBIDDEN_MESSAGE} (HTTP 403).`
+        );
+      } else if (err instanceof ApiError) {
+        setDeleteErrorMsg(`Xóa repo "${target.name}" thất bại: ${err.message}`);
+      } else {
+        setDeleteErrorMsg(`Xóa repo "${target.name}" thất bại. Vui lòng thử lại.`);
+      }
+    } finally {
+      setDeletingProjectId(null);
+    }
+  };
+
   return (
     <div className="library-page">
       <div className="library-container">
@@ -78,7 +153,7 @@ export default function LibraryPage() {
             </p>
           </div>
 
-          {canAnalyze && (
+          {canManageProjects && (
             <div className="library-header-actions">
               <button
                 type="button"
@@ -98,6 +173,34 @@ export default function LibraryPage() {
           </div>
         )}
 
+        {deleteSuccessMsg && (
+          <div className="library-feedback library-feedback--success" role="status">
+            <span>{deleteSuccessMsg}</span>
+            <button
+              type="button"
+              className="library-feedback-close"
+              onClick={() => setDeleteSuccessMsg(null)}
+              aria-label="Đóng thông báo thành công"
+            >
+              Đóng
+            </button>
+          </div>
+        )}
+
+        {deleteErrorMsg && (
+          <div className="library-feedback library-feedback--error" role="alert">
+            <span>{deleteErrorMsg}</span>
+            <button
+              type="button"
+              className="library-feedback-close"
+              onClick={() => setDeleteErrorMsg(null)}
+              aria-label="Đóng thông báo lỗi"
+            >
+              Đóng
+            </button>
+          </div>
+        )}
+
         {isLoading ? (
           <div className="library-grid" aria-busy="true" aria-label="Đang tải Kho tài liệu">
             {[1, 2, 3].map((item) => (
@@ -112,11 +215,11 @@ export default function LibraryPage() {
           <section className="library-empty" aria-label="Kho tài liệu trống">
             <h2 className="library-empty-title">Chưa có dự án nào trong Kho</h2>
             <p className="library-empty-desc">
-              {canAnalyze
-                ? 'Chưa có repository nào được phân tích. Hãy vào mục Phân tích dự án mới để nhập link GitHub.'
+              {canManageProjects
+                ? 'Kho hiện đang trống hoặc bạn vừa xóa hết dự án. Hãy vào mục Phân tích dự án mới để nhập link GitHub.'
                 : 'Hiện chưa có dự án nào sẵn sàng trong Kho tài liệu. Vui lòng liên hệ DEV hoặc ADMIN để phân tích dự án.'}
             </p>
-            {canAnalyze && (
+            {canManageProjects && (
               <button
                 type="button"
                 className="library-new-btn"
@@ -130,56 +233,136 @@ export default function LibraryPage() {
           <div className="library-grid">
             {projects.map((project) => {
               const shortCommit = project.commitSha ? project.commitSha.slice(0, 7) : '—';
+              const isDeletingThis = deletingProjectId === project.projectId;
+              const isAnyDeleting = deletingProjectId !== null;
+
               return (
-                <button
+                <article
                   key={project.projectId}
-                  type="button"
-                  className="library-card"
-                  onClick={() =>
-                    navigate(`/docs/${encodeURIComponent(project.projectId)}`, {
-                      state: { projectId: project.projectId, project },
-                    })
-                  }
+                  className={`library-card${isDeletingThis ? ' is-deleting' : ''}`}
                 >
-                  <div className="library-card-top">
-                    <span className="library-card-name">{project.name}</span>
-                    {project.staleCount > 0 ? (
-                      <span className="library-stale-badge">
-                        {project.staleCount} tài liệu có thể đã cũ
-                      </span>
-                    ) : project.status ? (
-                      <span className="library-status-badge">{project.status}</span>
-                    ) : null}
-                  </div>
+                  <button
+                    type="button"
+                    className="library-card-body"
+                    onClick={() =>
+                      navigate(`/docs/${encodeURIComponent(project.projectId)}`, {
+                        state: { projectId: project.projectId, project },
+                      })
+                    }
+                  >
+                    <div className="library-card-top">
+                      <span className="library-card-name">{project.name}</span>
+                      {project.staleCount > 0 ? (
+                        <span className="library-stale-badge">
+                          {project.staleCount} tài liệu có thể đã cũ
+                        </span>
+                      ) : project.status ? (
+                        <span className="library-status-badge">{project.status}</span>
+                      ) : null}
+                    </div>
 
-                  <p className="library-card-repo">{project.repoUrl || 'Chưa có repo_url'}</p>
+                    <p className="library-card-repo">{project.repoUrl || 'Chưa có repo_url'}</p>
 
-                  <dl className="library-card-meta">
-                    <div className="library-meta-item">
-                      <dt>Nhánh</dt>
-                      <dd className="is-mono">{project.branch}</dd>
+                    <dl className="library-card-meta">
+                      <div className="library-meta-item">
+                        <dt>Nhánh</dt>
+                        <dd className="is-mono">{project.branch}</dd>
+                      </div>
+                      <div className="library-meta-item">
+                        <dt>Commit</dt>
+                        <dd className="is-mono">{shortCommit}</dd>
+                      </div>
+                      <div className="library-meta-item">
+                        <dt>Cập nhật</dt>
+                        <dd>{formatAnalyzedDate(project.analyzedAt)}</dd>
+                      </div>
+                      <div className="library-meta-item">
+                        <dt>Tài liệu</dt>
+                        <dd>
+                          {project.totalDocs > 0 ? `${project.totalDocs} tài liệu` : 'Xem chi tiết'}
+                        </dd>
+                      </div>
+                    </dl>
+                  </button>
+
+                  {canManageProjects && (
+                    <div className="library-card-actions">
+                      <button
+                        type="button"
+                        className="library-open-btn"
+                        onClick={() =>
+                          navigate(`/docs/${encodeURIComponent(project.projectId)}`, {
+                            state: { projectId: project.projectId, project },
+                          })
+                        }
+                      >
+                        Xem tài liệu
+                      </button>
+                      <button
+                        type="button"
+                        className={`library-delete-btn${isDeletingThis ? ' is-deleting' : ''}`}
+                        disabled={isAnyDeleting}
+                        onClick={() => handleOpenDeleteModal(project)}
+                        aria-label={`Xóa repo ${project.name}`}
+                      >
+                        {isDeletingThis ? (
+                          <span className="status-spinner library-delete-spinner" aria-hidden="true" />
+                        ) : (
+                          <TrashIcon />
+                        )}
+                        <span>{isDeletingThis ? 'Đang xóa...' : 'Xóa'}</span>
+                      </button>
                     </div>
-                    <div className="library-meta-item">
-                      <dt>Commit</dt>
-                      <dd className="is-mono">{shortCommit}</dd>
-                    </div>
-                    <div className="library-meta-item">
-                      <dt>Cập nhật</dt>
-                      <dd>{formatAnalyzedDate(project.analyzedAt)}</dd>
-                    </div>
-                    <div className="library-meta-item">
-                      <dt>Tài liệu</dt>
-                      <dd>
-                        {project.totalDocs > 0 ? `${project.totalDocs} tài liệu` : 'Xem chi tiết'}
-                      </dd>
-                    </div>
-                  </dl>
-                </button>
+                  )}
+                </article>
               );
             })}
           </div>
         )}
       </div>
+
+      {pendingDelete && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="delete-project-dialog-title"
+        >
+          <div className="modal-card modal-card--danger">
+            <div className="modal-head">
+              <span className="modal-badge modal-badge--danger">Xóa repository</span>
+              <h2 id="delete-project-dialog-title" className="modal-title">
+                Xác nhận xóa khỏi Kho
+              </h2>
+            </div>
+            <p className="modal-desc">
+              Bạn có chắc muốn xóa repo <strong>{pendingDelete.name}</strong> khỏi Kho? Hành động
+              này sẽ xóa toàn bộ dữ liệu và tài liệu đã phân tích.
+            </p>
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="modal-btn modal-btn--secondary"
+                onClick={handleCancelDelete}
+                disabled={deletingProjectId !== null}
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                className="modal-btn modal-btn--danger"
+                onClick={() => void handleConfirmDelete()}
+                disabled={deletingProjectId !== null}
+              >
+                {deletingProjectId !== null && (
+                  <span className="status-spinner library-delete-spinner--light" aria-hidden="true" />
+                )}
+                <span>{deletingProjectId !== null ? 'Đang xóa...' : 'Xác nhận xóa'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

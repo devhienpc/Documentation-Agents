@@ -98,3 +98,21 @@ export function findDuplicateLibraryProject(
   }
   return projects.find((project) => normalizeGithubRepoUrl(project.repoUrl) === target);
 }
+
+/**
+ * Xóa một repository khỏi Kho qua DELETE /api/projects/{id}.
+ * - Lỗi 403 Forbidden được ném qua ApiError('forbidden', ...) kèm sự kiện RBAC toàn cục.
+ * - Khi đang dùng dữ liệu mẫu cục bộ (usingMock = true), mô phỏng độ trễ ngắn.
+ */
+export async function deleteLibraryProject(
+  projectId: string,
+  usingMock = false
+): Promise<void> {
+  if (usingMock) {
+    await new Promise((resolve) => setTimeout(resolve, 450));
+    return;
+  }
+  await apiFetch<void>(`/api/projects/${encodeURIComponent(projectId)}`, {
+    method: 'DELETE',
+  });
+}
