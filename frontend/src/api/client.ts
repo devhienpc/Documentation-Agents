@@ -88,21 +88,27 @@ export function handleHttpFailure(
   serverMsg: string
 ): never {
   if (status === 401) {
-    const isLoginRequest = path.includes('/auth/login');
-    if (!isLoginRequest) {
-      notifyUnauthorized();
-      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-        const currentPath = `${window.location.pathname}${window.location.search}`;
-        const target =
-          currentPath && !currentPath.startsWith('/login')
-            ? `/login?redirect=${encodeURIComponent(currentPath)}`
-            : '/login';
-        window.location.assign(target);
-      }
+    const isAuthEndpoint =
+      path.includes('/auth/login') || path.includes('/auth/register');
+    if (isAuthEndpoint) {
+      throw new ApiError(
+        'auth',
+        'Email, tên đăng nhập hoặc mật khẩu không chính xác.',
+        401
+      );
+    }
+    notifyUnauthorized();
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+      const currentPath = `${window.location.pathname}${window.location.search}`;
+      const target =
+        currentPath && !currentPath.startsWith('/login')
+          ? `/login?redirect=${encodeURIComponent(currentPath)}`
+          : '/login';
+      window.location.assign(target);
     }
     throw new ApiError(
       'auth',
-      serverMsg || 'Phiên đăng nhập đã hết hạn hoặc thông tin xác thực không hợp lệ.',
+      serverMsg || 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.',
       401
     );
   }
@@ -282,9 +288,45 @@ interface LoginApiResponse {
   role?: string;
 }
 
+const MOCK_USERS_STORAGE_KEY = 'docs_portal_mock_users';
+
+interface MockRegisteredUser {
+  fullName: string;
+  identifier: string;
+  password: string;
+  role: 'VIEWER';
+}
+
+function loadMockUsers(): MockRegisteredUser[] {
+  if (typeof window === 'undefined') {
+    return [];
+  }
+  try {
+    const raw = window.localStorage.getItem(MOCK_USERS_STORAGE_KEY);
+    if (!raw) {
+      return [];
+    }
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as MockRegisteredUser[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveMockUsers(users: MockRegisteredUser[]): void {
+  if (typeof window === 'undefined') {
+    return;
+  }
+  try {
+    window.localStorage.setItem(MOCK_USERS_STORAGE_KEY, JSON.stringify(users));
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn localStorage
+  }
+}
+
 /**
  * Đăng nhập qua POST /api/auth/login; nếu backend Auth chưa sẵn sàng (404/network),
- * tự động fallback sang Mock Login cho 3 vai trò VIEWER / DEV / ADMIN.
+ * tự động fallback sang Mock Login (tài khoản mẫu 3 vai trò VIEWER / DEV / ADMIN hoặc tài khoản đã đăng ký cục bộ).
  */
 export async function loginRequest(
   identifier: string,
@@ -306,23 +348,39 @@ export async function loginRequest(
         (acc.username === trimmedId || acc.email === trimmedId) &&
         acc.password === trimmedPass
     );
-    if (!matched) {
-      throw new ApiError(
-        'auth',
-        'Sai tài khoản hoặc mật khẩu. Bạn có thể chọn nhanh tài khoản mẫu VIEWER / DEV / ADMIN bên dưới.',
-        401
-      );
+    if (matched) {
+      return {
+        token: `mock-jwt-token-${matched.role.toLowerCase()}`,
+        user: {
+          id: matched.id,
+          username: matched.username,
+          email: matched.email,
+          name: matched.name,
+          role: matched.role,
+        },
+      };
     }
-    return {
-      token: `mock-jwt-token-${matched.role.toLowerCase()}`,
-      user: {
-        id: matched.id,
-        username: matched.username,
-        email: matched.email,
-        name: matched.name,
-        role: matched.role,
-      },
-    };
+
+    const registered = loadMockUsers().find(
+      (u) =>
+        u.identifier.toLowerCase() === trimmedId.toLowerCase() &&
+        u.password === trimmedPass
+    );
+    if (registered) {
+      return {
+        token: `mock-jwt-token-viewer-${encodeURIComponent(registered.identifier)}`,
+        user: {
+          name: registered.fullName,
+          role: 'VIEWER',
+        },
+      };
+    }
+
+    throw new ApiError(
+      'auth',
+      'Email, tên đăng nhập hoặc mật khẩu không chính xác.',
+      401
+    );
   };
 
   if (ENV_MOCK_AUTH === 'true' || ENV_ENABLE_MOCK_AUTH === 'true') {
@@ -358,6 +416,72 @@ export async function loginRequest(
   } catch (err) {
     if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'not_found')) {
       return runMockLogin();
+    }
+    throw err;
+  }
+}
+
+/**
+ * Đăng ký tài khoản mới với vai trò mặc định luôn là 'VIEWER'.
+ * Fallback sang lưu mock user trong localStorage nếu backend chưa bật endpoint /api/auth/register.
+ */
+export async function registerRequest(
+  fullName: string,
+  identifier: string,
+  password: string
+): Promise<{ name: string; role: 'VIEWER' }> {
+  const trimmedName = fullName.trim();
+  const trimmedId = identifier.trim();
+  const trimmedPass = password.trim();
+
+  if (!trimmedName || !trimmedId || !trimmedPass) {
+    throw new ApiError('http', 'Vui lòng điền đầy đủ họ tên, email/tên đăng nhập và mật khẩu.', 400);
+  }
+
+  const runMockRegister = (): { name: string; role: 'VIEWER' } => {
+    if (!IS_MOCK_AUTH_ENABLED) {
+      throw new ApiError('network', 'Không kết nối được tới máy chủ đăng ký.', 503);
+    }
+    const existing = loadMockUsers();
+    const isDuplicate =
+      trimmedId.toLowerCase() === MOCK_DEV_ACCOUNT.username.toLowerCase() ||
+      existing.some((u) => u.identifier.toLowerCase() === trimmedId.toLowerCase());
+    if (isDuplicate) {
+      throw new ApiError('http', 'Email hoặc tên đăng nhập này đã được sử dụng.', 409);
+    }
+    saveMockUsers([
+      ...existing,
+      {
+        fullName: trimmedName,
+        identifier: trimmedId,
+        password: trimmedPass,
+        role: 'VIEWER',
+      },
+    ]);
+    return { name: trimmedName, role: 'VIEWER' };
+  };
+
+  if (ENV_MOCK_AUTH === 'true' || ENV_ENABLE_MOCK_AUTH === 'true') {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return runMockRegister();
+  }
+
+  try {
+    await request<LoginApiResponse>(BASE_URL, '/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({
+        name: trimmedName,
+        fullName: trimmedName,
+        username: trimmedId,
+        email: trimmedId,
+        password: trimmedPass,
+        role: 'VIEWER',
+      }),
+    });
+    return { name: trimmedName, role: 'VIEWER' };
+  } catch (err) {
+    if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'not_found')) {
+      return runMockRegister();
     }
     throw err;
   }

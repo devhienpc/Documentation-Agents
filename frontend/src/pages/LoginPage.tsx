@@ -1,52 +1,80 @@
 import { useState, type FormEvent } from 'react';
-import { Navigate, useLocation, useNavigate } from 'react-router-dom';
-import {
-  ApiError,
-  IS_MOCK_AUTH_ENABLED,
-  MOCK_SAMPLE_ACCOUNTS,
-  type MockSampleAccount,
-} from '../api/client';
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import { consumeRedirectPath } from '../utils/authStorage';
 
+function resolveRedirectTarget(
+  stateFrom: string | undefined,
+  search: string,
+  fallback = '/library'
+): string {
+  if (stateFrom && !stateFrom.startsWith('/login') && !stateFrom.startsWith('/register')) {
+    return stateFrom;
+  }
+  const queryRedirect = new URLSearchParams(search).get('redirect');
+  if (
+    queryRedirect &&
+    queryRedirect.startsWith('/') &&
+    !queryRedirect.startsWith('/login') &&
+    !queryRedirect.startsWith('/register')
+  ) {
+    return queryRedirect;
+  }
+  return fallback;
+}
+
+/**
+ * Trang đăng nhập (/login): hỗ trợ ẩn/hiện mật khẩu, trạng thái loading
+ * và thông báo lỗi rõ ràng.
+ */
 export default function LoginPage() {
   const { isAuthenticated, login } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
 
-  const [identifier, setIdentifier] = useState('');
-  const [password, setPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const locationState = location.state as {
+    from?: string;
+    registeredMessage?: string;
+    prefillIdentifier?: string;
+  } | null;
+
+  const [identifier, setIdentifier] = useState<string>(
+    locationState?.prefillIdentifier ?? ''
+  );
+  const [password, setPassword] = useState<string>('');
+  const [showPassword, setShowPassword] = useState<boolean>(false);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState<string | null>(
+    locationState?.registeredMessage ?? null
+  );
+
+  const stateFrom = locationState?.from;
 
   if (isAuthenticated) {
-    return <Navigate to="/library" replace />;
+    const target = resolveRedirectTarget(stateFrom, location.search, '/library');
+    return <Navigate to={target} replace />;
   }
-
-  const resolveRedirectTarget = (): string => {
-    const queryRedirect = new URLSearchParams(location.search).get('redirect');
-    const stateFrom = (location.state as { from?: string } | null)?.from;
-    const stored = consumeRedirectPath('/library');
-    const candidate = queryRedirect || stateFrom || stored;
-    if (!candidate || candidate.startsWith('/login')) {
-      return '/library';
-    }
-    return candidate;
-  };
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
+    setSuccessMessage(null);
     setIsSubmitting(true);
 
     try {
       await login(identifier, password);
-      const target = resolveRedirectTarget();
+      const saved = consumeRedirectPath('/library');
+      const target = resolveRedirectTarget(stateFrom, location.search, saved);
       navigate(target, { replace: true });
     } catch (err) {
       if (err instanceof ApiError) {
-        setErrorMessage(err.message);
+        setErrorMessage(
+          err.status === 401
+            ? 'Email, tên đăng nhập hoặc mật khẩu không chính xác.'
+            : err.message
+        );
       } else if (err instanceof Error && err.message) {
         setErrorMessage(err.message);
       } else {
@@ -56,13 +84,6 @@ export default function LoginPage() {
       setIsSubmitting(false);
     }
   };
-
-  const fillSampleAccount = (account: MockSampleAccount) => {
-    setIdentifier(account.username);
-    setPassword(account.password);
-    setErrorMessage(null);
-  };
-
   return (
     <div className="login-page">
       <div className="login-card" role="region" aria-labelledby="login-heading">
@@ -85,7 +106,7 @@ export default function LoginPage() {
               id="login-identifier"
               type="text"
               className="login-input"
-              placeholder="dev_user hoặc dev_user@local.test"
+              placeholder="name@company.com"
               autoComplete="username"
               value={identifier}
               onChange={(e) => setIdentifier(e.target.value)}
@@ -153,6 +174,12 @@ export default function LoginPage() {
             </div>
           </div>
 
+          {successMessage && (
+            <div className="login-success" role="status">
+              {successMessage}
+            </div>
+          )}
+
           {errorMessage && (
             <div className="login-error" role="alert">
               {errorMessage}
@@ -164,31 +191,12 @@ export default function LoginPage() {
           </button>
         </form>
 
-        {IS_MOCK_AUTH_ENABLED && (
-          <div className="login-dev-box">
-            <div className="login-dev-title">Tài khoản mẫu theo vai trò (Mock / Dev):</div>
-            <div className="login-dev-accounts">
-              {MOCK_SAMPLE_ACCOUNTS.map((account) => (
-                <div key={account.role} className="login-dev-row">
-                  <div className="login-dev-info">
-                    <span className="login-dev-role-pill">{account.role}</span>
-                    <code className="login-dev-creds">
-                      {account.username} / {account.password}
-                    </code>
-                  </div>
-                  <button
-                    type="button"
-                    className="login-dev-fill"
-                    onClick={() => fillSampleAccount(account)}
-                    disabled={isSubmitting}
-                  >
-                    Điền nhanh
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        <p className="login-switch">
+          Chưa có tài khoản?{' '}
+          <Link to="/register" className="login-switch-link">
+            Đăng ký ngay
+          </Link>
+        </p>
       </div>
     </div>
   );
