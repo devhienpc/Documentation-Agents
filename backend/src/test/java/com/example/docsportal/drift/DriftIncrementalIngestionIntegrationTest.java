@@ -1,278 +1,202 @@
-
 package com.example.docsportal.drift;
-
-import com.example.docsportal.dto.JobResult;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.transaction.annotation.Transactional;
-
-import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-@SpringBootTest(properties = {
-        "spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/docs_portal?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}",
-        "spring.datasource.username=${DB_USERNAME:docs_user}",
-        "spring.datasource.password=${DB_PASSWORD:docs_password_example}",
-        "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
-        "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=none",
-        "group21.base-url=http://localhost:3000",
-        "group21.api-key=mock-api-key-example"
-})
-@Transactional
-class DriftIncrementalIngestionIntegrationTest {
+class DriftIncrementalIngestionIntegrationTest
+        extends DriftRealFixture {
 
     @Autowired
-    private DriftUpdateService updateService;
+    private DriftIncrementalIngestionService incrementalService;
 
-    @Autowired
-    private DriftIncrementalIngestionService ingestionService;
-
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
-
-    private static final long PROJECT_ID = 1L;
-
-    private static final String DOC_ID =
-            "doc_module_feature_auth";
-
-    private static final String BASE_SHA =
-            "58629bb3d8713716511c1c59263c3f8c86816474";
-
-    private static final String HEAD_SHA =
-            "c37b80797cee775d7b9e490816d10a6cc34663b2";
-
-    private JobResult getResult() throws Exception {
-
-        return updateService.requestUpdatedDocuments(
-                "NhuPhuc205",
-                "TodoAppCloud",
-                "eval-v2/D01-token-expiry",
-                HEAD_SHA,
-                List.of("server/routes/auth.js"),
-                DOC_ID
-        );
-    }
-
-    private void update(JobResult result)
-            throws Exception {
-
-        ingestionService.updateDocument(
-                PROJECT_ID,
-                BASE_SHA,
-                HEAD_SHA,
-                DOC_ID,
-                result
-        );
-    }
-
-    private int count(String sql) {
-
-        return jdbcTemplate.queryForObject(
-                sql, Integer.class, PROJECT_ID
+    private void update() throws Exception {
+        incrementalService.updateDocument(
+                projectId, BASE, HEAD, DOC_ID, headResult
         );
     }
 
     @Test
-    void shouldUpdateDocumentMarkdown()
-            throws Exception {
+    void shouldUpdateDocumentMarkdown() throws Exception {
 
-        update(getResult());
+        update();
 
-        String markdown = jdbcTemplate.queryForObject(
-                """
-                SELECT markdown
-                FROM documents
-                WHERE project_id = ?
-                  AND doc_id = ?
-                """,
-                String.class,
-                PROJECT_ID,
-                DOC_ID
-        );
+        String content = markdown(DOC_ID);
 
-        assertNotNull(markdown);
-        assertTrue(markdown.contains("1d"));
-        assertFalse(markdown.contains("7d"));
+        assertNotNull(content);
+        assertTrue(content.contains("1d"));
+        assertFalse(content.contains("7d"));
     }
 
     @Test
-    void shouldUpdateDocumentSpecs()
-            throws Exception {
+    void shouldUpdateDocumentSpecs() throws Exception {
 
-        update(getResult());
+        update();
 
-        List<String> specs = jdbcTemplate.queryForList(
-                """
-                SELECT s.spec_value
+        var expected = headResult.documents().stream()
+                .filter(doc -> DOC_ID.equals(doc.docId()))
+                .findFirst()
+                .orElseThrow()
+                .specs()
+                .stream()
+                .map(s -> s.key() + "=" + s.value())
+                .sorted()
+                .toList();
+
+        var actual = jdbcTemplate.query("""
+                SELECT s.spec_key, s.spec_value
                 FROM doc_specs s
-                JOIN documents d
-                  ON d.id = s.document_id
+                JOIN documents d ON d.id = s.document_id
                 WHERE d.project_id = ?
                   AND d.doc_id = ?
                 """,
-                String.class,
-                PROJECT_ID,
-                DOC_ID
-        );
+                (rs, n) -> rs.getString(1)
+                        + "=" + rs.getString(2),
+                projectId, DOC_ID
+        ).stream().sorted().toList();
 
-        assertEquals(5, specs.size());
-
-        assertTrue(specs.stream().anyMatch(
-                s -> s.contains("1d")
-                        || s.contains("1 ng\u00e0y")
-        ));
+        assertEquals(expected, actual);
     }
 
     @Test
-    void shouldPreserveOtherDocuments()
-            throws Exception {
+    void shouldPreserveOtherDocuments() throws Exception {
 
         String sql = """
-            SELECT doc_id, title, path, markdown,
-                   mermaid_diagram, source_node_ids,
-                   is_stale, stale_reason
-            FROM documents
-            WHERE project_id = ?
-              AND doc_id <> ?
-            ORDER BY id
-            """;
+                SELECT doc_id, title, path, markdown,
+                       mermaid_diagram, source_node_ids,
+                       source_commit_sha, is_stale, stale_reason
+                FROM documents
+                WHERE project_id = ?
+                  AND doc_id <> ?
+                ORDER BY id
+                """;
 
         var before = jdbcTemplate.queryForList(
-                sql, PROJECT_ID, DOC_ID
+                sql, projectId, DOC_ID
         );
 
-        update(getResult());
+        update();
 
         var after = jdbcTemplate.queryForList(
-                sql, PROJECT_ID, DOC_ID
+                sql, projectId, DOC_ID
         );
 
         assertEquals(before, after);
+        assertEquals(189, count("documents"));
     }
 
     @Test
-    void shouldPreserveCodeMapAndNodeCalls()
-            throws Exception {
+    void shouldPreserveCodeMapAndNodeCalls() throws Exception {
 
-        String nodesSql = """
-            SELECT COUNT(*)
-            FROM code_map_nodes
-            WHERE project_id = ?
-            """;
+        int nodes = count("code_map_nodes");
+        int calls = count("node_calls");
 
-        String callsSql = """
-            SELECT COUNT(*)
-            FROM node_calls
-            WHERE project_id = ?
-            """;
+        update();
 
-        int nodesBefore = count(nodesSql);
-        int callsBefore = count(callsSql);
-
-        update(getResult());
-
-        assertEquals(nodesBefore, count(nodesSql));
-        assertEquals(callsBefore, count(callsSql));
+        assertEquals(nodes, count("code_map_nodes"));
+        assertEquals(calls, count("node_calls"));
     }
 
     @Test
-    void shouldPreserveSourceNodeMappings()
-            throws Exception {
+    void shouldPreserveSourceNodeMappings() throws Exception {
 
-        update(getResult());
+        var before = mappings(BASE);
 
-        Integer count = jdbcTemplate.queryForObject(
-                """
+        update();
+
+        assertEquals(before, mappings(BASE));
+
+        Integer total = jdbcTemplate.queryForObject("""
                 SELECT JSON_LENGTH(source_node_ids)
                 FROM documents
                 WHERE project_id = ?
                   AND doc_id = ?
-                """,
-                Integer.class,
-                PROJECT_ID,
-                DOC_ID
-        );
+                """, Integer.class, projectId, DOC_ID);
 
-        assertEquals(6, count);
+        assertEquals(1, total);
     }
 
     @Test
-    void shouldNotAdvanceProjectCommit()
-            throws Exception {
+    void shouldNotAdvanceProjectCommit() throws Exception {
 
-        update(getResult());
+        update();
 
-        String currentSha = jdbcTemplate.queryForObject(
-                """
+        String sha = jdbcTemplate.queryForObject("""
                 SELECT latest_commit_sha
-                FROM projects
-                WHERE id = ?
-                """,
-                String.class,
-                PROJECT_ID
-        );
+                FROM projects WHERE id = ?
+                """, String.class, projectId);
 
-        assertEquals(BASE_SHA, currentSha);
+        assertEquals(BASE, sha);
     }
 
     @Test
-    void shouldRejectWrongBaseCommit()
-            throws Exception {
+    void shouldRejectWrongBaseCommit() {
 
-        JobResult result = getResult();
-
-        assertThrows(
-                IllegalStateException.class,
-                () -> ingestionService.updateDocument(
-                        PROJECT_ID,
-                        "0000000000000000000000000000000000000000",
-                        HEAD_SHA,
+        assertThrows(IllegalStateException.class, () ->
+                incrementalService.updateDocument(
+                        projectId,
+                        "0".repeat(40),
+                        HEAD,
                         DOC_ID,
-                        result
+                        headResult
                 )
         );
     }
 
     @Test
-    void shouldRejectWrongHeadCommit()
-            throws Exception {
+    void shouldRejectWrongHeadCommit() {
 
-        JobResult result = getResult();
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> ingestionService.updateDocument(
-                        PROJECT_ID,
-                        BASE_SHA,
-                        "0000000000000000000000000000000000000000",
+        assertThrows(IllegalArgumentException.class, () ->
+                incrementalService.updateDocument(
+                        projectId,
+                        BASE,
+                        "0".repeat(40),
                         DOC_ID,
-                        result
+                        headResult
                 )
         );
     }
+
     @Test
-    void shouldUpdateDocumentSourceCommit()
-            throws Exception {
+    void shouldUpdateDocumentSourceCommit() throws Exception {
 
-        update(getResult());
+        update();
 
-        String sourceCommit = jdbcTemplate.queryForObject(
-                """
+        String sha = jdbcTemplate.queryForObject("""
                 SELECT source_commit_sha
                 FROM documents
                 WHERE project_id = ?
                   AND doc_id = ?
-                """,
-                String.class,
-                PROJECT_ID,
-                DOC_ID
+                """, String.class, projectId, DOC_ID);
+
+        assertEquals(HEAD, sha);
+    }
+
+    @Test
+    void shouldUpdateBatchAndPreserveOverview()
+            throws Exception {
+
+        String overviewBefore = markdown("doc_overview");
+
+        incrementalService.updateDocuments(
+                projectId, BASE, HEAD, headResult
         );
 
-        assertEquals(HEAD_SHA, sourceCommit);
+        Integer updated = jdbcTemplate.queryForObject("""
+                SELECT COUNT(*) FROM documents
+                WHERE project_id = ?
+                  AND source_commit_sha = ?
+                """, Integer.class, projectId, HEAD);
+
+        assertEquals(4, updated);
+        assertEquals(189, count("documents"));
+
+        assertEquals(
+                overviewBefore,
+                markdown("doc_overview")
+        );
+
+        assertTrue(markdown(DOC_ID).contains("1d"));
     }
 }

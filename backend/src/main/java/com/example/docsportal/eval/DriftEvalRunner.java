@@ -61,15 +61,30 @@ public class DriftEvalRunner implements CommandLineRunner {
 
     @Override
     public void run(String... args) throws Exception {
-        Path casesPath = resolvePath("eval/drift_cases.json");
+        String split = firstNonBlank(
+                System.getProperty("eval.split"),
+                System.getenv("EVAL_SPLIT"),
+                "all"
+        ).toLowerCase(java.util.Locale.ROOT);
+
+        String datasetPath = resolveDatasetPath(split);
+        Path casesPath = resolvePath(datasetPath);
+
         boolean usingSampleCases = false;
-        if (!Files.isRegularFile(casesPath)) {
+
+        if ("all".equals(split) && !Files.isRegularFile(casesPath)) {
             casesPath = resolvePath("eval/drift_cases.sample.json");
             usingSampleCases = true;
         }
+
         if (!Files.isRegularFile(casesPath)) {
-            throw new IllegalStateException("Không tìm thấy eval/drift_cases.json hoặc eval/drift_cases.sample.json");
+            throw new IllegalStateException(
+                    "Không tìm thấy dataset: " + casesPath
+            );
         }
+
+        log.info("Drift evaluation split: {}, dataset: {}",
+                split, casesPath);
 
         List<DriftCase> driftCases = objectMapper.readValue(
                 casesPath.toFile(),
@@ -107,8 +122,9 @@ public class DriftEvalRunner implements CommandLineRunner {
         Path outDir = resolvePath(resultsDir);
         Files.createDirectories(outDir);
         String stamp = FILE_TS.format(now);
-        Path mdPath = outDir.resolve("drift_eval_" + stamp + ".md");
-        Path jsonPath = outDir.resolve("drift_eval_" + stamp + ".json");
+        String reportPrefix = "drift_eval_" + split + "_" + stamp;
+        Path mdPath = outDir.resolve(reportPrefix + ".md");
+        Path jsonPath = outDir.resolve(reportPrefix + ".json");
 
         Files.writeString(mdPath, evaluator.renderMarkdown(report), StandardCharsets.UTF_8);
         objectMapper.copy().enable(SerializationFeature.INDENT_OUTPUT).writeValue(jsonPath.toFile(), report);
@@ -145,8 +161,15 @@ public class DriftEvalRunner implements CommandLineRunner {
         LlmDriftClassifier classifier = new LlmDriftClassifier(
                 llmClient, mapper, "drift_v2", temperature, 6000, 20000, 4000, true
         );
+        String snapshotPath = firstNonBlank(
+                System.getProperty("search.sample-json"),
+                System.getenv("EVAL_SNAPSHOT"),
+                "mock-2.1/result_1.json"
+        );
+
         DriftEvalRunner runner = new DriftEvalRunner(
-                mapper, classifier, repeats, temperature, "mock-2.1/result_1.json", "eval/results"
+                mapper, classifier, repeats, temperature,
+                snapshotPath, "eval/results"
         );
         runner.run(args);
     }
@@ -186,6 +209,17 @@ public class DriftEvalRunner implements CommandLineRunner {
             }
         }
         return "";
+    }
+
+    static String resolveDatasetPath(String split) {
+        return switch (split) {
+            case "dev" -> "eval/drift_cases_dev.json";
+            case "test" -> "eval/drift_cases_test.json";
+            case "all" -> "eval/drift_cases.json";
+            default -> throw new IllegalArgumentException(
+                    "eval.split must be dev, test or all"
+            );
+        };
     }
 
     private static Path resolvePath(String rawPath) throws IOException {

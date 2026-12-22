@@ -167,10 +167,23 @@ public class DriftRefreshService {
         );
 
         // 2. Validate unchanged code structure.
+        if ("doc_overview".equals(docId)) {
+            throw new IllegalStateException(
+                    "Overview refresh requires full-project analysis"
+            );
+        }
+
         snapshotService.validateUnchangedStructure(
                 projectId,
                 baseSha,
                 docId,
+                changedFiles,
+                result
+        );
+
+        snapshotService.validateUpdatedDocuments(
+                projectId,
+                baseSha,
                 changedFiles,
                 result
         );
@@ -236,12 +249,11 @@ public class DriftRefreshService {
                         headSha
                 );
 
-        // 5. Update only the affected document.
-        ingestionService.updateDocument(
+        // 5. Update all function documents in changed files.
+        int updatedDocuments = ingestionService.updateDocuments(
                 projectId,
                 baseSha,
                 headSha,
-                docId,
                 result
         );
 
@@ -330,17 +342,19 @@ public class DriftRefreshService {
                 projectId
         );
 
-        return Map.of(
-                "project_id", projectId,
-                "alert_id", alertId,
-                "doc_id", docId,
-                "commit_sha", headSha,
-                "status", "CLOSED",
-                "source_files", totalFiles,
-                "snapshot_nodes", snapshot.totalNodes(),
-                "snapshot_mappings", snapshot.totalMappings(),
-                "indexed_documents", stats.indexedDocuments(),
-                "project_status", "ready"
+        return Map.ofEntries(
+                Map.entry("project_id", projectId),
+                Map.entry("alert_id", alertId),
+                Map.entry("doc_id", docId),
+                Map.entry("commit_sha", headSha),
+                Map.entry("status", "CLOSED"),
+                Map.entry("source_files", totalFiles),
+                Map.entry("snapshot_nodes", snapshot.totalNodes()),
+                Map.entry("snapshot_mappings", snapshot.totalMappings()),
+                Map.entry("indexed_documents", stats.indexedDocuments()),
+                Map.entry("project_status", "ready"),
+                Map.entry("updated_documents", updatedDocuments),
+                Map.entry("overview_preserved", true)
         );
     }
 }

@@ -200,4 +200,64 @@ public class DriftIncrementalIngestionService {
                 docId
         );
     }
+    @Transactional(rollbackFor = Exception.class)
+    public int updateDocuments(
+            long projectId,
+            String baseSha,
+            String headSha,
+            JobResult result
+    ) throws Exception {
+
+        if (result == null
+                || result.documents() == null
+                || result.documents().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Missing updated documents"
+            );
+        }
+
+        var seenDocIds = new HashSet<String>();
+        int updatedCount = 0;
+
+        for (var doc : result.documents()) {
+
+            if (doc == null
+                    || doc.docId() == null
+                    || doc.docId().isBlank()) {
+                throw new IllegalArgumentException(
+                        "Invalid document ID"
+                );
+            }
+
+            if (!seenDocIds.add(doc.docId())) {
+                throw new IllegalArgumentException(
+                        "Duplicate document: " + doc.docId()
+                );
+            }
+
+            // Preserve the full-project overview.
+            if ("doc_overview".equals(doc.docId())
+                    || "overview.md".equals(doc.path())) {
+                continue;
+            }
+
+            updateDocument(
+                    projectId,
+                    baseSha,
+                    headSha,
+                    doc.docId(),
+                    result
+            );
+
+            updatedCount++;
+        }
+
+        if (updatedCount == 0) {
+            throw new IllegalStateException(
+                    "No function documents updated"
+            );
+        }
+
+        return updatedCount;
+    }
 }

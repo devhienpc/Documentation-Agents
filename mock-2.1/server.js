@@ -65,7 +65,9 @@ app.post('/api/v1/docs/analyze', requireApiKey, (req, res) => {
     ? commit_sha.toLowerCase()
     : BASE_SHA;
 
-  const incremental = changed_files != null;
+  const incremental =
+      Array.isArray(changed_files) &&
+      changed_files.length > 0;
 
   if (incremental && !commit_sha) {
     return res.status(400).json({

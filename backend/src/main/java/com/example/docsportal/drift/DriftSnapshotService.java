@@ -312,5 +312,78 @@ public void validateUnchangedStructure(
         );
         }
     }
+    public void validateUpdatedDocuments(
+            long projectId,
+            String baseSha,
+            List<String> changedFiles,
+            JobResult result
+    ) {
+
+        if (result == null
+                || result.documents() == null
+                || changedFiles == null
+                || changedFiles.isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Missing incremental analysis data"
+            );
+        }
+
+        var expectedDocIds = new HashSet<String>();
+
+        for (String filePath : changedFiles) {
+
+            expectedDocIds.addAll(
+                    jdbcTemplate.queryForList(
+                            """
+                            SELECT DISTINCT d.doc_id
+                            FROM doc_source_nodes d
+                            JOIN code_map_node_snapshots n
+                              ON n.project_id = d.project_id
+                             AND n.commit_sha = d.commit_sha
+                             AND n.node_id = d.node_id
+                            WHERE d.project_id = ?
+                              AND d.commit_sha = ?
+                              AND n.file_path = ?
+                              AND d.doc_id <> 'doc_overview'
+                            """,
+                            String.class,
+                            projectId,
+                            baseSha,
+                            filePath
+                    )
+            );
+        }
+
+        var actualDocIds = new HashSet<String>();
+
+        for (var doc : result.documents()) {
+
+            if ("doc_overview".equals(doc.docId())) {
+                continue;
+            }
+
+            if (!actualDocIds.add(doc.docId())) {
+                throw new IllegalStateException(
+                        "Duplicate document: " + doc.docId()
+                );
+            }
+
+            validateUnchangedStructure(
+                    projectId,
+                    baseSha,
+                    doc.docId(),
+                    changedFiles,
+                    result
+            );
+        }
+
+        if (!expectedDocIds.equals(actualDocIds)) {
+            throw new IllegalStateException(
+                    "Updated document coverage mismatch"
+                            + ". Expected: " + expectedDocIds
+                            + ". Actual: " + actualDocIds
+            );
+        }
+    }
 }
 

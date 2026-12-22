@@ -6,6 +6,7 @@ import com.example.docsportal.drift.DriftInput;
 import com.example.docsportal.drift.FileDiff;
 import com.example.docsportal.dto.CodeMapNode;
 import com.example.docsportal.dto.DocumentDto;
+import com.example.docsportal.code.GitDiffParser;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -51,41 +52,150 @@ public class EvalDriftInputBuilder {
             }
         }
 
-        // Bản tạm: coi mọi node thuộc file bị đổi là bị ảnh hưởng
+        var parsedDiffs = GitDiffParser.parseUnifiedDiff(rawPatch);
+
+        Map<String, GitDiffParser.FileDiff> diffsByPath =
+                new LinkedHashMap<>();
+
+        for (var fileDiff : parsedDiffs.values()) {
+            if (fileDiff.oldPath() != null) {
+                diffsByPath.put(
+                        normalizePath(fileDiff.oldPath()),
+                        fileDiff
+                );
+            }
+        }
+
         List<ChangedNode> affectedNodes = new ArrayList<>();
         Set<String> affectedNodeIds = new LinkedHashSet<>();
+
         if (allNodes != null) {
+
             for (CodeMapNode node : allNodes) {
-                if (node == null || node.filePath() == null) {
+
+                if (node == null
+                        || node.nodeId() == null
+                        || node.filePath() == null
+                        || node.startLine() == null
+                        || node.endLine() == null) {
                     continue;
                 }
-                if (changedPaths.contains(normalizePath(node.filePath()))) {
-                    affectedNodeIds.add(node.nodeId());
+
+                var fileDiff = diffsByPath.get(
+                        normalizePath(node.filePath())
+                );
+
+                if (fileDiff == null || fileDiff.added()) {
+                    continue;
+                }
+
+                boolean affected =
+                        fileDiff.deleted()
+                                || fileDiff.renamed()
+                                || fileDiff.oldLineRanges()
+                                .stream()
+                                .anyMatch(range -> range.overlaps(
+                                        node.startLine(),
+                                        node.endLine()
+                                ));
+
+                if (!affected) {
+                    continue;
+                }
+
+                if (affectedNodeIds.add(node.nodeId())) {
+
                     affectedNodes.add(new ChangedNode(
                             node.nodeId(),
                             node.name(),
                             node.filePath(),
-                            node.startLine() != null ? node.startLine() : 0,
-                            node.endLine() != null ? node.endLine() : 0
+                            node.startLine(),
+                            node.endLine()
                     ));
                 }
             }
         }
 
-        List<DocContext> relatedDocs = new ArrayList<>();
-        if (allDocuments != null && !affectedNodeIds.isEmpty()) {
-            for (DocumentDto doc : allDocuments) {
-                if (doc == null || doc.sourceNodeIds() == null) {
+        // Collect nodes belonging to changed files.
+        Set<String> fileNodeIds = new LinkedHashSet<>();
+
+        if (allNodes != null) {
+            for (CodeMapNode node : allNodes) {
+
+                if (node == null
+                        || node.nodeId() == null
+                        || node.filePath() == null) {
                     continue;
                 }
-                boolean matches = doc.sourceNodeIds().stream().anyMatch(affectedNodeIds::contains);
-                if (matches) {
+
+                if (changedPaths.contains(
+                        normalizePath(node.filePath()))) {
+
+                    fileNodeIds.add(node.nodeId());
+                }
+            }
+        }
+
+// Check for changes outside existing nodes.
+        boolean outsideNodeChange =
+                affectedNodeIds.isEmpty()
+                        && !fileNodeIds.isEmpty();
+
+        boolean structuralChange = parsedDiffs.values()
+                .stream()
+                .anyMatch(file ->
+                        file.deleted() || file.renamed()
+                ) && !fileNodeIds.isEmpty();
+
+        List<DocContext> relatedDocs = new ArrayList<>();
+
+        Set<String> selectedDocIds = new LinkedHashSet<>();
+
+        if (allDocuments != null) {
+
+            for (DocumentDto doc : allDocuments) {
+
+                if (doc == null || doc.docId() == null) {
+                    continue;
+                }
+
+                List<String> sourceIds =
+                        doc.sourceNodeIds() != null
+                                ? doc.sourceNodeIds()
+                                : List.of();
+
+                boolean overview =
+                        "doc_overview".equals(doc.docId())
+                                || "overview.md".equals(doc.path());
+
+                boolean directMatch = sourceIds.stream()
+                        .anyMatch(affectedNodeIds::contains);
+
+                boolean fileMatch = sourceIds.stream()
+                        .anyMatch(fileNodeIds::contains);
+
+                boolean include;
+
+                if (overview) {
+
+                    include = directMatch
+                            || outsideNodeChange
+                            || structuralChange;
+
+                } else {
+
+                    include = directMatch
+                            || (outsideNodeChange && fileMatch);
+                }
+
+                if (include && selectedDocIds.add(doc.docId())) {
+
                     relatedDocs.add(new DocContext(
                             doc.docId(),
                             doc.title(),
                             doc.path(),
                             doc.specs(),
-                            doc.sourceNodeIds()
+                            sourceIds
                     ));
                 }
             }
@@ -142,6 +252,6 @@ public class EvalDriftInputBuilder {
         if (p.startsWith("a/") || p.startsWith("b/")) {
             p = p.substring(2);
         }
-        return p.toLowerCase(Locale.ROOT);
+        return p;
     }
 }

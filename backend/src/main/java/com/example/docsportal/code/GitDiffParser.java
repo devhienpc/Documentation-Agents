@@ -45,6 +45,7 @@ public final class GitDiffParser {
 
     public static Map<String, FileDiff> parseUnifiedDiff(String diffOutput) {
         Map<String, FileDiff> result = new LinkedHashMap<>();
+
         if (diffOutput == null || diffOutput.isBlank()) {
             return result;
         }
@@ -54,44 +55,154 @@ public final class GitDiffParser {
         boolean currentDeleted = false;
         List<LineRange> currentRanges = new ArrayList<>();
 
-        String[] lines = diffOutput.split("\n");
+        // NEW: Theo dõi vị trí thực tế trong hunk
+        int oldLine = 0;
+        int oldRemaining = 0;
+        int newRemaining = 0;
+
+        String[] lines = diffOutput.split("\\r?\\n");
+
         for (String line : lines) {
+
+            // NEW: Xử lý nội dung hunk trước metadata
+            if (oldRemaining > 0 || newRemaining > 0) {
+
+                if (line.startsWith("\\ No newline")) {
+                    continue;
+                }
+
+                if (line.startsWith(" ")) {
+                    // Context: không phải dòng thay đổi
+                    oldLine++;
+                    oldRemaining--;
+                    newRemaining--;
+                    continue;
+                }
+
+                if (line.startsWith("-")) {
+                    // Dòng bị xóa hoặc thay thế
+                    currentRanges.add(
+                            new LineRange(oldLine, oldLine, false)
+                    );
+
+                    oldLine++;
+                    oldRemaining--;
+                    continue;
+                }
+
+                if (line.startsWith("+")) {
+                    // Chèn dòng mới tại vị trí sau dòng cũ
+                    int anchor = Math.max(0, oldLine - 1);
+
+                    // Không tạo insertion riêng nếu đây là replacement
+                    if (currentRanges.isEmpty()
+                            || currentRanges.get(
+                            currentRanges.size() - 1
+                    ).endLine() != anchor
+                            || currentRanges.get(
+                            currentRanges.size() - 1
+                    ).pureInsertion()) {
+
+                        LineRange insertion =
+                                new LineRange(anchor, anchor, true);
+
+                        if (!currentRanges.contains(insertion)) {
+                            currentRanges.add(insertion);
+                        }
+                    }
+
+                    newRemaining--;
+                    continue;
+                }
+
+                throw new IllegalArgumentException(
+                        "Invalid unified diff hunk: " + line
+                );
+            }
+
             if (line.startsWith("diff --git ")) {
-                flushCurrent(result, currentOldPath, currentNewPath, currentDeleted, currentRanges);
+
+                flushCurrent(
+                        result,
+                        currentOldPath,
+                        currentNewPath,
+                        currentDeleted,
+                        currentRanges
+                );
+
                 currentOldPath = null;
                 currentNewPath = null;
                 currentDeleted = false;
                 currentRanges = new ArrayList<>();
+
             } else if (line.startsWith("deleted file mode")) {
+
                 currentDeleted = true;
 
             } else if (line.startsWith("rename from ")) {
-                currentOldPath = line.substring("rename from ".length());
+
+                currentOldPath =
+                        line.substring("rename from ".length());
 
             } else if (line.startsWith("rename to ")) {
-                currentNewPath = line.substring("rename to ".length());
+
+                currentNewPath =
+                        line.substring("rename to ".length());
+
             } else if (line.startsWith("--- ")) {
+
                 String raw = line.substring(4).trim();
-                currentOldPath = "/dev/null".equals(raw) ? null : stripPrefix(raw, "a/");
+
+                currentOldPath = "/dev/null".equals(raw)
+                        ? null : stripPrefix(raw, "a/");
+
             } else if (line.startsWith("+++ ")) {
+
                 String raw = line.substring(4).trim();
-                currentNewPath = "/dev/null".equals(raw) ? null : stripPrefix(raw, "b/");
+
+                currentNewPath = "/dev/null".equals(raw)
+                        ? null : stripPrefix(raw, "b/");
+
             } else if (line.startsWith("@@ ")) {
-                Matcher matcher = HUNK_HEADER_PATTERN.matcher(line);
+
+                Matcher matcher =
+                        HUNK_HEADER_PATTERN.matcher(line);
+
                 if (matcher.find()) {
-                    int oldStart = Integer.parseInt(matcher.group(1));
-                    int oldCount = matcher.group(2) != null ? Integer.parseInt(matcher.group(2)) : 1;
-                    if (oldCount == 0) {
-                        currentRanges.add(new LineRange(oldStart, oldStart, true));
-                    } else {
-                        int oldEnd = oldStart + oldCount - 1;
-                        currentRanges.add(new LineRange(oldStart, oldEnd, false));
-                    }
+
+                    int oldStart =
+                            Integer.parseInt(matcher.group(1));
+
+                    oldRemaining = matcher.group(2) != null
+                            ? Integer.parseInt(matcher.group(2))
+                            : 1;
+
+                    newRemaining = matcher.group(4) != null
+                            ? Integer.parseInt(matcher.group(4))
+                            : 1;
+
+                    // NEW: Hunk insertion -U0 bắt đầu sau oldStart
+                    oldLine = oldRemaining == 0
+                            ? oldStart + 1
+                            : oldStart;
                 }
             }
         }
 
-        flushCurrent(result, currentOldPath, currentNewPath, currentDeleted, currentRanges);
+        if (oldRemaining != 0 || newRemaining != 0) {
+            throw new IllegalArgumentException(
+                    "Incomplete unified diff hunk"
+            );
+        }
+
+        flushCurrent(
+                result,
+                currentOldPath,
+                currentNewPath,
+                currentDeleted,
+                currentRanges
+        );
+
         return result;
     }
 

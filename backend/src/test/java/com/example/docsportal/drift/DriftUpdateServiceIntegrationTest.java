@@ -1,49 +1,75 @@
-
 package com.example.docsportal.drift;
 
+import com.example.docsportal.client.Group21Client;
+import com.example.docsportal.dto.AnalyzeJobResponse;
+import com.example.docsportal.dto.AnalyzeRequest;
 import com.example.docsportal.dto.JobResult;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static com.example.docsportal.drift.DriftRealFixture.*;
 
 @SpringBootTest(properties = {
-        "spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/docs_portal?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}",
+        "spring.datasource.url=${DB_URL:jdbc:mysql://localhost:3306/docs_portal_main?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC}",
         "spring.datasource.username=${DB_USERNAME:docs_user}",
         "spring.datasource.password=${DB_PASSWORD:docs_password_example}",
         "spring.datasource.driver-class-name=com.mysql.cj.jdbc.Driver",
         "spring.flyway.enabled=true",
-        "spring.jpa.hibernate.ddl-auto=none",
-        "group21.base-url=http://localhost:3000",
-        "group21.api-key=mock-api-key-example"
+        "spring.jpa.hibernate.ddl-auto=none"
 })
 class DriftUpdateServiceIntegrationTest {
 
     @Autowired
     private DriftUpdateService service;
 
-    private static final String HEAD_SHA =
-            "c37b80797cee775d7b9e490816d10a6cc34663b2";
+    @MockBean
+    private Group21Client group21Client;
 
-    private static final String DOC_ID =
-            "doc_module_feature_auth";
+    private JobResult result;
 
-    private static final List<String> CHANGED_FILES =
-            List.of("server/routes/auth.js");
+    @BeforeEach
+    void setup() throws Exception {
+
+        result = MAPPER.treeToValue(
+                readRaw("raw_result_D01.json"),
+                JobResult.class
+        );
+
+        var jobJson = MAPPER.createObjectNode();
+
+        jobJson.put("job_id", result.jobId());
+        jobJson.put("status", "processing");
+
+        var started = MAPPER.treeToValue(
+                jobJson, AnalyzeJobResponse.class
+        );
+
+        when(group21Client.startAnalyze(
+                any(AnalyzeRequest.class)
+        )).thenReturn(started);
+
+        when(group21Client.pollUntilDone(
+                result.jobId()
+        )).thenReturn(result);
+    }
 
     private JobResult request(String docId)
             throws Exception {
 
         return service.requestUpdatedDocuments(
-                "NhuPhuc205",
-                "TodoAppCloud",
-                "eval-v2/D01-token-expiry",
-                HEAD_SHA,
-                CHANGED_FILES,
+                OWNER,
+                REPO,
+                BRANCH,
+                HEAD,
+                List.of(AUTH_FILE),
                 docId
         );
     }
@@ -51,71 +77,75 @@ class DriftUpdateServiceIntegrationTest {
     @Test
     void shouldRequestUpdatedDocument() throws Exception {
 
-        JobResult result = request(DOC_ID);
+        var data = request(DOC_ID);
 
-        assertNotNull(result);
-        assertEquals(HEAD_SHA, result.commitSha());
-        assertEquals("done", result.status());
-        assertEquals(1, result.documents().size());
+        assertNotNull(data);
+        assertEquals(HEAD, data.commitSha());
+        assertEquals("done", data.status());
 
-        var doc = result.documents().get(0);
+        assertEquals(5, data.documents().size());
 
-        assertEquals(DOC_ID, doc.docId());
+        var doc = data.documents().stream()
+                .filter(d -> DOC_ID.equals(d.docId()))
+                .findFirst()
+                .orElseThrow();
+
         assertTrue(doc.markdown().contains("1d"));
         assertFalse(doc.markdown().contains("7d"));
-        assertEquals(5, doc.specs().size());
-        assertEquals(6, doc.sourceNodeIds().size());
+
+        assertEquals(
+                List.of(NODE_ID),
+                doc.sourceNodeIds()
+        );
+
+        assertFalse(doc.specs().isEmpty());
+
+        verify(group21Client).pollUntilDone(result.jobId());
     }
 
     @Test
     void shouldReturnCorrectNodeIds() throws Exception {
 
-        JobResult result = request(DOC_ID);
-
-        List<String> nodeIds = result.codeMap()
+        var nodeIds = request(DOC_ID).codeMap()
                 .stream()
-                .map(node -> node.nodeId())
+                .map(n -> n.nodeId())
                 .toList();
 
         assertEquals(4, nodeIds.size());
 
-        assertTrue(nodeIds.contains(
-                "fn_server_routes_auth_sign_token"
-        ));
+        assertTrue(nodeIds.contains(NODE_ID));
 
         assertTrue(nodeIds.contains(
                 "fn_server_routes_auth_ensure_database_ready"
         ));
 
         assertTrue(nodeIds.contains(
-                "fn_server_routes_auth_post_register"
+                "fn_server_routes_auth_post_api_auth_register"
         ));
 
         assertTrue(nodeIds.contains(
-                "fn_server_routes_auth_post_login"
+                "fn_server_routes_auth_post_api_auth_login"
         ));
     }
 
     @Test
     void shouldRejectMissingDocument() {
 
-        assertThrows(
-                IllegalStateException.class,
-                () -> request("doc_not_found")
+        assertThrows(IllegalStateException.class, () ->
+                request("doc_not_found")
         );
     }
 
     @Test
     void shouldRejectInvalidCommitSha() {
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> service.requestUpdatedDocuments(
-                        "NhuPhuc205",
-                        "TodoAppCloud",
-                        "eval-v2/D01-token-expiry",
+        assertThrows(IllegalArgumentException.class, () ->
+                service.requestUpdatedDocuments(
+                        OWNER,
+                        REPO,
+                        BRANCH,
                         "invalid-sha",
-                        CHANGED_FILES,
+                        List.of(AUTH_FILE),
                         DOC_ID
                 )
         );
@@ -124,13 +154,12 @@ class DriftUpdateServiceIntegrationTest {
     @Test
     void shouldRejectEmptyChangedFiles() {
 
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> service.requestUpdatedDocuments(
-                        "NhuPhuc205",
-                        "TodoAppCloud",
-                        "eval-v2/D01-token-expiry",
-                        HEAD_SHA,
+        assertThrows(IllegalArgumentException.class, () ->
+                service.requestUpdatedDocuments(
+                        OWNER,
+                        REPO,
+                        BRANCH,
+                        HEAD,
                         List.of(),
                         DOC_ID
                 )

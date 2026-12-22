@@ -5,6 +5,7 @@ import com.example.docsportal.code.DriftAnalysisService.DriftResult;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import com.example.docsportal.code.GitDiffParser;
 
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -56,6 +57,8 @@ public class DriftCandidateService {
                 result.affectedDocIds()
         );
 
+        Set<String> fileDocIds = new LinkedHashSet<>();
+
         for (String filePath : result.changedFiles()) {
 
             List<String> relatedDocs = findDocsByFile(
@@ -64,7 +67,30 @@ public class DriftCandidateService {
                     filePath
             );
 
-            candidateIds.addAll(relatedDocs);
+            fileDocIds.addAll(relatedDocs);
+        }
+
+        boolean outsideNodeChange =
+                result.affectedNodes().isEmpty()
+                        && !fileDocIds.isEmpty();
+
+        boolean structuralChange =
+                GitDiffParser.parseUnifiedDiff(result.diff())
+                        .values()
+                        .stream()
+                        .anyMatch(file ->
+                                file.deleted() || file.renamed()
+                        ) && !fileDocIds.isEmpty();
+
+        if (outsideNodeChange) {
+            candidateIds.addAll(fileDocIds);
+        }
+
+        if (outsideNodeChange || structuralChange) {
+
+            candidateIds.addAll(
+                    findOverviewDocIds(result.projectId())
+            );
         }
 
         List<CandidateDocument> documents = new ArrayList<>();
@@ -136,6 +162,26 @@ public class DriftCandidateService {
                 projectId,
                 commitSha,
                 filePath.replace('\\', '/')
+        );
+    }
+
+    private List<String> findOverviewDocIds(long projectId) {
+
+        String sql = """
+            SELECT DISTINCT doc_id
+            FROM documents
+            WHERE project_id = ?
+              AND (
+                  doc_id = 'doc_overview'
+                  OR path = 'overview.md'
+              )
+            ORDER BY doc_id
+            """;
+
+        return jdbcTemplate.query(
+                sql,
+                (rs, rowNum) -> rs.getString("doc_id"),
+                projectId
         );
     }
 
