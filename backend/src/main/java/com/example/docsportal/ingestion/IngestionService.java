@@ -28,8 +28,7 @@ public class IngestionService {
     public IngestionService(
             IngestionRepository ingestionRepository,
             ObjectMapper objectMapper,
-            ProjectService projectService
-    ) {
+            ProjectService projectService) {
         this.ingestionRepository = ingestionRepository;
         this.objectMapper = objectMapper;
         this.projectService = projectService;
@@ -72,8 +71,7 @@ public class IngestionService {
                     node.name(),
                     node.filePath(),
                     startLine,
-                    endLine
-            );
+                    endLine);
 
             Long pk = ingestionRepository.findCodeMapNodeId(projectId, node.nodeId());
             if (pk != null) {
@@ -86,8 +84,7 @@ public class IngestionService {
     private void replaceAndInsertNodeCalls(
             Long projectId,
             List<CodeMapNode> nodes,
-            Map<String, Long> nodeIdToPk
-    ) {
+            Map<String, Long> nodeIdToPk) {
         ingestionRepository.deleteNodeCallsByProjectId(projectId);
 
         for (CodeMapNode node : nodes) {
@@ -110,8 +107,7 @@ public class IngestionService {
                         callerNodeId,
                         calleeNodeId,
                         calleePk,
-                        status
-                );
+                        status);
             }
         }
     }
@@ -130,8 +126,7 @@ public class IngestionService {
                     doc.path(),
                     doc.markdown(),
                     doc.mermaidDiagram(),
-                    sourceNodeIdsJson
-            );
+                    sourceNodeIdsJson);
 
             Long documentPk = ingestionRepository.findDocumentId(projectId, doc.docId());
             if (documentPk == null) {
@@ -146,8 +141,7 @@ public class IngestionService {
                 ingestionRepository.insertDocSpec(
                         documentPk,
                         spec.key(),
-                        spec.value() != null ? spec.value() : ""
-                );
+                        spec.value() != null ? spec.value() : "");
             }
         }
     }
@@ -162,19 +156,16 @@ public class IngestionService {
 
     private void saveDriftSnapshots(
             Long projectId,
-            JobResult result
-    ) {
+            JobResult result) {
         String commitSha = result.commitSha();
 
         if (commitSha == null || commitSha.isBlank()) {
             throw new IllegalArgumentException(
-                    "Không thể lưu snapshot khi thiếu commit_sha"
-            );
+                    "Không thể lưu snapshot khi thiếu commit_sha");
         }
 
         ingestionRepository.deleteDriftSnapshots(
-                projectId, commitSha
-        );
+                projectId, commitSha);
 
         for (CodeMapNode node : result.codeMap()) {
             if (node.nodeId() == null || node.nodeId().isBlank()) {
@@ -182,10 +173,12 @@ public class IngestionService {
             }
 
             int startLine = node.startLine() != null
-                    ? node.startLine() : 0;
+                    ? node.startLine()
+                    : 0;
 
             int endLine = node.endLine() != null
-                    ? node.endLine() : 0;
+                    ? node.endLine()
+                    : 0;
 
             ingestionRepository.insertCodeMapSnapshot(
                     projectId,
@@ -194,8 +187,7 @@ public class IngestionService {
                     node.name(),
                     node.filePath(),
                     startLine,
-                    endLine
-            );
+                    endLine);
         }
 
         for (DocumentDto doc : result.documents()) {
@@ -216,8 +208,7 @@ public class IngestionService {
                         projectId,
                         commitSha,
                         doc.docId(),
-                        nodeId
-                );
+                        nodeId);
             }
         }
     }

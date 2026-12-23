@@ -101,4 +101,93 @@ class ChunkerTest {
                     "Tất cả source_node_ids của chunk phải tồn tại trong code_map");
         }
     }
+
+    @Test
+    void contextPrefixAddsTitleFilePathAndUpToThreeFunctionNames() {
+        Chunker chunker = new Chunker(3000, 400, true, false, false);
+        DocumentDto doc = new DocumentDto(
+                "doc-fn-1",
+                "POST /api/auth/login",
+                "functions/auth/login.md",
+                "Markdown body",
+                null,
+                List.of("n1", "n2", "n3", "n4"),
+                List.of(new SpecItem("Mục đích", "Xác thực người dùng."))
+        );
+        java.util.Map<String, CodeMapNode> nodes = java.util.Map.of(
+                "n1", new CodeMapNode("n1", "loginHandler", "server/routes/auth.js", 10, 30, List.of()),
+                "n2", new CodeMapNode("n2", "verifyPass", "server/routes/auth.js", 31, 45, List.of()),
+                "n3", new CodeMapNode("n3", "signToken", "server/routes/auth.js", 46, 60, List.of()),
+                "n4", new CodeMapNode("n4", "fourthIgnored", "server/routes/auth.js", 61, 70, List.of())
+        );
+
+        List<Chunk> chunks = chunker.chunk(1L, "sha-1", doc, nodes);
+
+        assertEquals(1, chunks.size());
+        assertEquals(
+                "POST /api/auth/login | server/routes/auth.js | loginHandler, verifyPass, signToken\nMục đích: Xác thực người dùng.",
+                chunks.get(0).text()
+        );
+    }
+
+    @Test
+    void mergeSmallCombinesShortSpecsIntoOneChunkKeepingKeyLabels() {
+        Chunker chunker = new Chunker(3000, 400, false, true, false);
+        DocumentDto doc = new DocumentDto(
+                "doc-short",
+                "GET /api/health",
+                "functions/health.md",
+                "",
+                null,
+                List.of("n-health"),
+                List.of(
+                        new SpecItem("Mục đích", "Kiểm tra server."),
+                        new SpecItem("Trả về", "HTTP 200 JSON.")
+                )
+        );
+
+        List<Chunk> chunks = chunker.chunk(1L, "sha-1", doc, java.util.Map.of());
+
+        assertEquals(1, chunks.size(), "Các spec ngắn phải được gộp thành 1 chunk");
+        Chunk c = chunks.get(0);
+        assertEquals("doc-short#merged#0", c.chunkId());
+        assertEquals("Mục đích: Kiểm tra server.\nTrả về: HTTP 200 JSON.", c.text());
+        assertEquals("Mục đích, Trả về", c.specKey());
+        assertEquals(List.of("n-health"), c.sourceNodeIds());
+        assertEquals("functions/health.md", c.docPath());
+    }
+
+    @Test
+    void fallbackMarkdownIndexesEmptySpecsAndSkipsMarkdownWhenSpecsExist() {
+        Chunker chunker = new Chunker(3000, 400, false, false, true);
+        DocumentDto noSpecs = new DocumentDto(
+                "doc-md-only",
+                "Helper",
+                "functions/helper.md",
+                "Hàm tiện ích chuẩn hóa chuỗi email.",
+                null,
+                List.of("n-helper"),
+                List.of()
+        );
+        DocumentDto hasSpecs = new DocumentDto(
+                "doc-with-specs",
+                "Login",
+                "functions/login.md",
+                "MARKDOWN_SHOULD_NOT_BE_INDEXED",
+                null,
+                List.of("n-login"),
+                List.of(new SpecItem("Mục đích", "Đăng nhập."))
+        );
+
+        List<Chunk> mdChunks = chunker.chunk(1L, "sha-1", noSpecs, java.util.Map.of());
+        assertEquals(1, mdChunks.size());
+        assertEquals("markdown", mdChunks.get(0).specKey());
+        assertEquals("Hàm tiện ích chuẩn hóa chuỗi email.", mdChunks.get(0).text());
+        assertEquals("doc-md-only#md#0", mdChunks.get(0).chunkId());
+
+        List<Chunk> specChunks = chunker.chunk(1L, "sha-1", hasSpecs, java.util.Map.of());
+        assertEquals(1, specChunks.size());
+        assertEquals("Mục đích", specChunks.get(0).specKey());
+        assertTrue(!specChunks.get(0).text().contains("MARKDOWN_SHOULD_NOT_BE_INDEXED"));
+    }
 }

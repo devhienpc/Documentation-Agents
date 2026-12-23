@@ -3,7 +3,6 @@ package com.example.docsportal.auth;
 import com.example.docsportal.domain.UserRepository;
 import com.example.docsportal.domain.UserRole;
 import com.example.docsportal.dto.*;
-import com.example.docsportal.domain.AdminUpdateUserRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;

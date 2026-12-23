@@ -220,35 +220,56 @@ public class LlmDriftClassifier implements DriftClassifier {
             sb.append("\n");
         }
 
-        sb.append("=== CÁC TỆP DIFF ===\n");
+        // Chia ngân sách riêng cho DIFF (60%) và TÀI LIỆU (40%) để các file diff dài KHÔNG BAO GIỜ cắt mất phần TÀI LIỆU LIÊN QUAN
+        int diffBudget = Math.max(2000, (int) (maxTotalChars * 0.6));
+        int docBudget = Math.max(2000, maxTotalChars - diffBudget);
+
+        StringBuilder diffSection = new StringBuilder();
+        diffSection.append("=== CÁC TỆP DIFF ===\n");
         for (FileDiff diff : input.diffs()) {
+            String safePath = nullSafe(diff.filePath());
+            if (isLockFile(safePath)) {
+                diffSection.append(DIFF_START).append("\n");
+                diffSection.append("file_path: ").append(escapeDelimiters(safePath)).append("\n");
+                diffSection.append("truncated: true\n");
+                diffSection.append("[ĐÃ BỎ QUA CHI TIẾT: tệp lock tự sinh không chứa logic nghiệp vụ]\n");
+                diffSection.append(DIFF_END).append("\n\n");
+                continue;
+            }
             String escapedPatch = escapeDelimiters(nullSafe(diff.patch()));
             TruncatedText truncatedPatch = truncateAtLineBoundary(escapedPatch, maxDiffCharsPerFile);
             boolean isTruncated = diff.truncated() || truncatedPatch.truncated();
 
-            sb.append(DIFF_START).append("\n");
-            sb.append("file_path: ").append(escapeDelimiters(nullSafe(diff.filePath()))).append("\n");
-            sb.append("truncated: ").append(isTruncated).append("\n");
+            diffSection.append(DIFF_START).append("\n");
+            diffSection.append("file_path: ").append(escapeDelimiters(safePath)).append("\n");
+            diffSection.append("truncated: ").append(isTruncated).append("\n");
             if (isTruncated) {
-                sb.append("[ĐÃ LƯỢC BỚT: nội dung diff tệp '")
-                        .append(escapeDelimiters(nullSafe(diff.filePath())))
+                diffSection.append("[ĐÃ LƯỢC BỚT: nội dung diff tệp '")
+                        .append(escapeDelimiters(safePath))
                         .append("' bị cắt do vượt giới hạn hoặc đánh dấu truncated từ đầu vào]\n");
             }
-            sb.append("---\n");
-            sb.append(truncatedPatch.text());
+            diffSection.append("---\n");
+            diffSection.append(truncatedPatch.text());
             if (!truncatedPatch.text().endsWith("\n") && !truncatedPatch.text().isEmpty()) {
-                sb.append("\n");
+                diffSection.append("\n");
             }
-            sb.append(DIFF_END).append("\n\n");
+            diffSection.append(DIFF_END).append("\n\n");
         }
+        String diffText = diffSection.toString();
+        if (diffText.length() > diffBudget) {
+            String suffix = "\n[ĐÃ LƯỢC BỚT DIFF: phần diff vượt quá ngân sách " + diffBudget + " ký tự]\n\n";
+            diffText = truncateAtLineBoundary(diffText, Math.max(0, diffBudget - suffix.length())).text() + suffix;
+        }
+        sb.append(diffText);
 
-        sb.append("=== TÀI LIỆU LIÊN QUAN ===\n");
+        StringBuilder docSection = new StringBuilder();
+        docSection.append("=== TÀI LIỆU LIÊN QUAN ===\n");
         for (DocContext doc : input.relatedDocs()) {
-            sb.append(DOC_START).append("\n");
-            sb.append("doc_id: ").append(escapeDelimiters(nullSafe(doc.docId()))).append("\n");
-            sb.append("title: ").append(escapeDelimiters(nullSafe(doc.title()))).append("\n");
-            sb.append("path: ").append(escapeDelimiters(nullSafe(doc.path()))).append("\n");
-            sb.append("source_node_ids: ").append(escapeDelimiters(String.join(", ", doc.sourceNodeIds()))).append("\n");
+            docSection.append(DOC_START).append("\n");
+            docSection.append("doc_id: ").append(escapeDelimiters(nullSafe(doc.docId()))).append("\n");
+            docSection.append("title: ").append(escapeDelimiters(nullSafe(doc.title()))).append("\n");
+            docSection.append("path: ").append(escapeDelimiters(nullSafe(doc.path()))).append("\n");
+            docSection.append("source_node_ids: ").append(escapeDelimiters(String.join(", ", doc.sourceNodeIds()))).append("\n");
 
             StringBuilder specBuilder = new StringBuilder();
             for (SpecItem spec : doc.specs()) {
@@ -260,16 +281,22 @@ public class LlmDriftClassifier implements DriftClassifier {
             }
             TruncatedText truncatedSpecs = truncateAtLineBoundary(specBuilder.toString(), maxDocSpecChars);
             if (truncatedSpecs.truncated()) {
-                sb.append("[ĐÃ LƯỢC BỚT: specs của tài liệu '")
+                docSection.append("[ĐÃ LƯỢC BỚT: specs của tài liệu '")
                         .append(escapeDelimiters(nullSafe(doc.docId())))
                         .append("' bị cắt do vượt giới hạn ").append(maxDocSpecChars).append(" ký tự]\n");
             }
-            sb.append("specs:\n").append(truncatedSpecs.text());
+            docSection.append("specs:\n").append(truncatedSpecs.text());
             if (!truncatedSpecs.text().endsWith("\n") && !truncatedSpecs.text().isEmpty()) {
-                sb.append("\n");
+                docSection.append("\n");
             }
-            sb.append(DOC_END).append("\n\n");
+            docSection.append(DOC_END).append("\n\n");
         }
+        String docText = docSection.toString();
+        if (docText.length() > docBudget) {
+            String suffix = "\n[ĐÃ LƯỢC BỚT TÀI LIỆU: vượt quá ngân sách " + docBudget + " ký tự]\n";
+            docText = truncateAtLineBoundary(docText, Math.max(0, docBudget - suffix.length())).text() + suffix;
+        }
+        sb.append(docText);
 
         String rawPrompt = sb.toString();
         if (rawPrompt.length() <= maxTotalChars) {
@@ -279,6 +306,19 @@ public class LlmDriftClassifier implements DriftClassifier {
         int budget = Math.max(0, maxTotalChars - suffix.length());
         TruncatedText totalTruncated = truncateAtLineBoundary(rawPrompt, budget);
         return totalTruncated.text() + suffix;
+    }
+
+    private static boolean isLockFile(String filePath) {
+        String lower = filePath.replace('\\', '/').toLowerCase(java.util.Locale.ROOT);
+        int slash = lower.lastIndexOf('/');
+        String name = slash >= 0 ? lower.substring(slash + 1) : lower;
+        return name.equals("package-lock.json")
+                || name.equals("yarn.lock")
+                || name.equals("pnpm-lock.yaml")
+                || name.equals("composer.lock")
+                || name.equals("cargo.lock")
+                || name.equals("poetry.lock")
+                || name.equals("gemfile.lock");
     }
 
     static boolean areAllDiffsWhitespaceOnly(List<FileDiff> diffs) {

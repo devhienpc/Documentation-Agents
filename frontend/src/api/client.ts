@@ -426,16 +426,16 @@ export async function loginRequest(
  * Fallback sang lưu mock user trong localStorage nếu backend chưa bật endpoint /api/auth/register.
  */
 export async function registerRequest(
-  fullName: string,
-  identifier: string,
+  username: string,
+  email: string,
   password: string
 ): Promise<{ name: string; role: 'VIEWER' }> {
-  const trimmedName = fullName.trim();
-  const trimmedId = identifier.trim();
+  const trimmedUsername = username.trim();
+  const trimmedEmail = email.trim();
   const trimmedPass = password.trim();
 
-  if (!trimmedName || !trimmedId || !trimmedPass) {
-    throw new ApiError('http', 'Vui lòng điền đầy đủ họ tên, email/tên đăng nhập và mật khẩu.', 400);
+  if (!trimmedUsername || !trimmedEmail || !trimmedPass) {
+    throw new ApiError('http', 'Vui lòng điền đầy đủ tên đăng nhập, email và mật khẩu.', 400);
   }
 
   const runMockRegister = (): { name: string; role: 'VIEWER' } => {
@@ -444,21 +444,25 @@ export async function registerRequest(
     }
     const existing = loadMockUsers();
     const isDuplicate =
-      trimmedId.toLowerCase() === MOCK_DEV_ACCOUNT.username.toLowerCase() ||
-      existing.some((u) => u.identifier.toLowerCase() === trimmedId.toLowerCase());
+      trimmedUsername.toLowerCase() === MOCK_DEV_ACCOUNT.username.toLowerCase() ||
+      existing.some(
+        (u) =>
+          u.identifier.toLowerCase() === trimmedUsername.toLowerCase() ||
+          u.identifier.toLowerCase() === trimmedEmail.toLowerCase()
+      );
     if (isDuplicate) {
-      throw new ApiError('http', 'Email hoặc tên đăng nhập này đã được sử dụng.', 409);
+      throw new ApiError('http', 'Tên đăng nhập hoặc email này đã được sử dụng.', 409);
     }
     saveMockUsers([
       ...existing,
       {
-        fullName: trimmedName,
-        identifier: trimmedId,
+        fullName: trimmedUsername,
+        identifier: trimmedUsername,
         password: trimmedPass,
         role: 'VIEWER',
       },
     ]);
-    return { name: trimmedName, role: 'VIEWER' };
+    return { name: trimmedUsername, role: 'VIEWER' };
   };
 
   if (ENV_MOCK_AUTH === 'true' || ENV_ENABLE_MOCK_AUTH === 'true') {
@@ -470,15 +474,12 @@ export async function registerRequest(
     await request<LoginApiResponse>(BASE_URL, '/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        name: trimmedName,
-        fullName: trimmedName,
-        username: trimmedId,
-        email: trimmedId,
+        username: trimmedUsername,
+        email: trimmedEmail,
         password: trimmedPass,
-        role: 'VIEWER',
       }),
     });
-    return { name: trimmedName, role: 'VIEWER' };
+    return { name: trimmedUsername, role: 'VIEWER' };
   } catch (err) {
     if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'not_found')) {
       return runMockRegister();

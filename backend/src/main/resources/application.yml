@@ -28,8 +28,8 @@ spring:
 group21:
   base-url: ${GROUP21_BASE_URL:http://localhost:3000}
   api-key: ${GROUP21_API_KEY:mock-api-key-example}
-  poll-interval-ms: 4000
-  poll-timeout-ms: 120000
+  poll-interval-ms: ${GROUP21_POLL_INTERVAL_MS:4000}
+  poll-timeout-ms: ${GROUP21_POLL_TIMEOUT_MS:600000}
 
 # Cấu hình LLM (Google Gemini API)
 llm:
@@ -68,6 +68,10 @@ search:
     batch-size: ${SEARCH_INDEX_BATCH_SIZE:32}
   chunk:
     max-chars: ${SEARCH_CHUNK_MAX_CHARS:3000}
+    min-chars: ${SEARCH_CHUNK_MIN_CHARS:400}
+    context-prefix: ${SEARCH_CHUNK_CONTEXT_PREFIX:false}
+    merge-small: ${SEARCH_CHUNK_MERGE_SMALL:false}
+    fallback-markdown: ${SEARCH_CHUNK_FALLBACK_MARKDOWN:false}
   qdrant:
     collection: ${SEARCH_QDRANT_COLLECTION:docs_chunks}
   eval:
@@ -94,7 +98,7 @@ drift:
   prompt-version: ${DRIFT_PROMPT_VERSION:drift_v2}
   temperature: ${DRIFT_TEMPERATURE:0.0}
   max-diff-chars-per-file: ${DRIFT_MAX_DIFF_CHARS_PER_FILE:6000}
-  max-total-chars: ${DRIFT_MAX_TOTAL_CHARS:20000}
+  max-total-chars: ${DRIFT_MAX_TOTAL_CHARS:120000}
   max-doc-spec-chars: ${DRIFT_MAX_DOC_SPEC_CHARS:4000}
   prefilter:
     enabled: ${DRIFT_PREFILTER_ENABLED:true}

@@ -190,4 +190,68 @@ class IndexingServiceTest {
         assertEquals(1, vectorStore.size());
         assertEquals(2, attempts.get(), "Phải thử lại thành công khi gặp lỗi nhúng tạm thời");
     }
+
+    @Test
+    void changingChunkModeDeletesOrphanChunksAndFallbackMarkdownIndexesEmptySpecs() {
+        DocumentDto multiSpecShort = new DocumentDto(
+                "doc-short",
+                "GET /api/health",
+                "functions/health.md",
+                "",
+                null,
+                List.of("n1"),
+                List.of(
+                        new SpecItem("Mục đích", "Kiểm tra."),
+                        new SpecItem("Trả về", "200 OK.")
+                )
+        );
+        DocumentDto mdOnly = new DocumentDto(
+                "doc-md",
+                "Helper",
+                "functions/helper.md",
+                "Chuẩn hóa chuỗi.",
+                null,
+                List.of("n2"),
+                List.of()
+        );
+        DocumentSource source = new DocumentSource() {
+            @Override
+            public List<DocumentDto> loadDocuments(Long projectId, String commitSha) {
+                return List.of(multiSpecShort, mdOnly);
+            }
+
+            @Override
+            public List<CodeMapNode> loadNodes(Long projectId, String commitSha) {
+                return List.of(
+                        new CodeMapNode("n1", "healthCheck", "server/index.js", 1, 10, List.of()),
+                        new CodeMapNode("n2", "normalize", "server/util.js", 1, 5, List.of())
+                );
+            }
+        };
+
+        InMemoryVectorStore vectorStore = new InMemoryVectorStore();
+        FakeEmbeddingService embedding = new FakeEmbeddingService(64);
+
+        // Chế độ gốc: 2 chunk cho doc-short, bỏ qua doc-md
+        IndexingService baseIndexer = new IndexingService(source, new Chunker(3000), embedding, vectorStore, 32);
+        IndexingService.IndexStats stats1 = baseIndexer.indexProject(1L, "sha-x");
+        assertEquals(2, stats1.totalChunks());
+        assertEquals(2, vectorStore.size());
+
+        // Bật merge-small + context-prefix + fallback-markdown -> dọn 2 chunk cũ, thêm 2 chunk mới
+        Chunker tunedChunker = new Chunker(3000, 400, true, true, true);
+        IndexingService tunedIndexer = new IndexingService(source, tunedChunker, embedding, vectorStore, 32);
+        IndexingService.IndexStats stats2 = tunedIndexer.indexProject(1L, "sha-x");
+        assertEquals(2, stats2.totalChunks());
+        assertEquals(2, stats2.newChunks());
+        assertEquals(2, stats2.deletedChunks(), "Chunk cũ không còn tồn tại phải bị dọn sạch");
+        assertEquals(2, vectorStore.size());
+
+        // Chạy lại lần 2 liên tiếp: idempotent
+        IndexingService.IndexStats stats3 = tunedIndexer.indexProject(1L, "sha-x");
+        assertEquals(0, stats3.newChunks());
+        assertEquals(0, stats3.changedChunks());
+        assertEquals(2, stats3.skippedChunks());
+        assertEquals(0, stats3.deletedChunks());
+    }
 }

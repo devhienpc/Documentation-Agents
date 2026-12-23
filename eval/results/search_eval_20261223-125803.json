@@ -1,0 +1,919 @@
+{
+  "metadata" : {
+    "runTimestamp" : "2026-12-23 12:58:03",
+    "questionSourceLabel" : "1. Gốc (mốc ban đầu) (eval\\raw_results\\raw_result_58629bb.json)",
+    "embeddingModel" : "fake (128-dim, offline)",
+    "vectorDbName" : "InMemoryVectorStore (Docker MySQL/Qdrant offline)",
+    "searchSource" : "json-snapshot",
+    "projectId" : 1,
+    "commitSha" : "58629bb3d8713716511c1c59263c3f8c86816474",
+    "documentCount" : 189,
+    "chunkCount" : 731,
+    "maxChars" : 3000,
+    "topK" : 5
+  },
+  "overallMetrics" : {
+    "count" : 18,
+    "hitsAt1" : 0,
+    "hitAt1" : 0.0,
+    "hitsAt3" : 0,
+    "hitAt3" : 0.0,
+    "hitsAt5" : 0,
+    "hitAt5" : 0.0,
+    "mrr" : 0.0,
+    "fullCoverageCount" : 0,
+    "fullCoverageAt5" : 0.0
+  },
+  "metricsByType" : {
+    "single_file" : {
+      "count" : 10,
+      "hitsAt1" : 0,
+      "hitAt1" : 0.0,
+      "hitsAt3" : 0,
+      "hitAt3" : 0.0,
+      "hitsAt5" : 0,
+      "hitAt5" : 0.0,
+      "mrr" : 0.0,
+      "fullCoverageCount" : null,
+      "fullCoverageAt5" : null
+    },
+    "multi_file" : {
+      "count" : 8,
+      "hitsAt1" : 0,
+      "hitAt1" : 0.0,
+      "hitsAt3" : 0,
+      "hitAt3" : 0.0,
+      "hitsAt5" : 0,
+      "hitAt5" : 0.0,
+      "mrr" : 0.0,
+      "fullCoverageCount" : 0,
+      "fullCoverageAt5" : 0.0
+    }
+  },
+  "trapResults" : [ {
+    "id" : "q19",
+    "question" : "Cổng thanh toán VNPay và Stripe được cấu hình ở file nào?",
+    "topScore" : 0.5270462746470116,
+    "topDocId" : "doc_fn_src_components_modals_settings_modal_panel_notifications",
+    "topDocTitle" : "PanelNotifications"
+  }, {
+    "id" : "q20",
+    "question" : "Hệ thống xử lý WebSocket realtime notification như thế nào?",
+    "topScore" : 0.4045199154965595,
+    "topDocId" : "doc_fn_src_components_views_completed_view_completed_view",
+    "topDocTitle" : "Giao diện công việc đã hoàn thành"
+  }, {
+    "id" : "q21",
+    "question" : "Schema GraphQL cho bảng hóa đơn nằm ở đâu?",
+    "topScore" : 0.39528470191892456,
+    "topDocId" : "doc_fn_server_models_user_user_schema_compare_password",
+    "topDocTitle" : "userSchema.comparePassword"
+  }, {
+    "id" : "q22",
+    "question" : "Luồng gửi email OTP xác nhận quên mật khẩu dùng SMTP server nào?",
+    "topScore" : 0.563621499388801,
+    "topDocId" : "doc_fn_src_components_auth_auth_gate_register_form",
+    "topDocTitle" : "RegisterForm"
+  }, {
+    "id" : "q23",
+    "question" : "Cấu hình đăng nhập OAuth2 bằng Google và GitHub ở đâu?",
+    "topScore" : 0.43915504136346595,
+    "topDocId" : "doc_fn_src_api_client_api_patch",
+    "topDocTitle" : "API PATCH Request Wrapper"
+  }, {
+    "id" : "q24",
+    "question" : "Hệ thống lưu trữ file upload lên Amazon S3 bucket nào?",
+    "topScore" : 0.37796448933866555,
+    "topDocId" : "doc_fn_src_components_common_add_task_inline_add_task_inline_normalize_project_name",
+    "topDocTitle" : "Chuẩn hóa tên dự án trong AddTaskInline"
+  }, {
+    "id" : "q25",
+    "question" : "Cronjob đồng bộ dữ liệu sang Elasticsearch chạy lúc mấy giờ?",
+    "topScore" : 0.3535533898495928,
+    "topDocId" : "doc_fn_src_hooks_use_projects_use_projects_update_project",
+    "topDocTitle" : "Cập nhật dự án (updateProject)"
+  } ],
+  "normalScoreDistribution" : {
+    "count" : 18,
+    "min" : 0.28968272132000145,
+    "median" : 0.3518117124818563,
+    "max" : 0.45392061701298747
+  },
+  "trapScoreDistribution" : {
+    "count" : 7,
+    "min" : 0.3535533898495928,
+    "median" : 0.4045199154965595,
+    "max" : 0.563621499388801
+  },
+  "thresholdSuggestion" : {
+    "separable" : false,
+    "completelySeparated" : false,
+    "suggestedThreshold" : null,
+    "correctClassified" : 18,
+    "totalQuestions" : 25,
+    "note" : "Phân bố top_score của câu thường và câu bẫy hiện chồng lấn mạnh, chưa tách được bằng một ngưỡng đơn lẻ (chỉ là quan sát trên tập dữ liệu nhỏ 25 câu, chưa phải kết luận)."
+  },
+  "previousRun" : null,
+  "missedQuestions" : [ {
+    "id" : "q01",
+    "type" : "single_file",
+    "question" : "Endpoint đăng nhập của hệ thống là gì?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_components_auth_auth_gate_auth_gate_handle_login#0#0",
+      "docId" : "doc_fn_src_components_auth_auth_gate_auth_gate_handle_login",
+      "specKey" : "Mục đích",
+      "score" : 0.3233808348170077,
+      "textPreview150" : "Mục đích: Gửi yêu cầu đăng nhập tới server và xử lý kết quả trả về."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_utils_dates_today_key#3#0",
+      "docId" : "doc_fn_src_utils_dates_today_key",
+      "specKey" : "Kiểm tra hợp lệ & Xử lý lỗi",
+      "score" : 0.2721655348527025,
+      "textPreview150" : "Kiểm tra hợp lệ & Xử lý lỗi: Không có ngoại lệ phức tạp, sử dụng trực tiếp thời gian hệ thống."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_server_routes_projects_delete_api_projects_id#3#0",
+      "docId" : "doc_fn_server_routes_projects_delete_api_projects_id",
+      "specKey" : "Kiểm tra hợp lệ & Xử lý lỗi",
+      "score" : 0.2635231310044321,
+      "textPreview150" : "Kiểm tra hợp lệ & Xử lý lỗi: Kiểm tra sự tồn tại của dự án trước khi xóa; bắt lỗi ngoại lệ và trả về mã 500 nếu có sự cố hệ thống."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_server_routes_tasks_patch_api_tasks_id#3#0",
+      "docId" : "doc_fn_server_routes_tasks_patch_api_tasks_id",
+      "specKey" : "Kiểm tra hợp lệ & Xử lý lỗi",
+      "score" : 0.256073778392466,
+      "textPreview150" : "Kiểm tra hợp lệ & Xử lý lỗi: Kiểm tra sự tồn tại của task (404), kiểm tra tính hợp lệ của dự án khi truyền `projectId` (400) và bắt lỗi ngoại lệ chung..."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_api_client_load_saved_auth#0#0",
+      "docId" : "doc_fn_src_api_client_load_saved_auth",
+      "specKey" : "Mục đích",
+      "score" : 0.23570226566729816,
+      "textPreview150" : "Mục đích: Khôi phục phiên đăng nhập của người dùng từ localStorage của trình duyệt."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q02",
+    "type" : "single_file",
+    "question" : "Hệ thống sử dụng cơ chế xác thực loại nào cho API?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "auth_type" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_api_client_api_get#0#0",
+      "docId" : "doc_fn_src_api_client_api_get",
+      "specKey" : "Mục đích",
+      "score" : 0.3580574358782635,
+      "textPreview150" : "Mục đích: Cung cấp giao diện gọi API GET chuẩn hóa cho ứng dụng."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_components_views_board_view_board_view#0#0",
+      "docId" : "doc_fn_src_components_views_board_view_board_view",
+      "specKey" : "Mục đích",
+      "score" : 0.31814236608705815,
+      "textPreview150" : "Mục đích: Hiển thị danh sách công việc theo cột và tích hợp bảng phân tích."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_components_landing_home_page_home_page#2#0",
+      "docId" : "doc_fn_src_components_landing_home_page_home_page",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3049533627076862,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Khởi tạo trạng thái scrolled và loaded bằng useState. Sử dụng useEffect để ẩn màn hình chờ sau 1100ms, theo dõi sự kiện cuộn tr..."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_components_views_calendar_view_calendar_view#0#0",
+      "docId" : "doc_fn_src_components_views_calendar_view_calendar_view",
+      "specKey" : "Mục đích",
+      "score" : 0.3038217980841752,
+      "textPreview150" : "Mục đích: Hiển thị chế độ xem lịch theo tuần, hỗ trợ sắp xếp công việc, phân loại nhiệm vụ cả ngày và có giờ cụ thể."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_overview#4#0",
+      "docId" : "doc_overview",
+      "specKey" : "Điểm vào & Luồng dữ liệu chính",
+      "score" : 0.30261374715885186,
+      "textPreview150" : "Điểm vào & Luồng dữ liệu chính: Điểm khởi chạy hệ thống đi từ `Module server` qua các API endpoint xử lý xác thực (`fn_server_routes_auth_post_api_aut..."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q03",
+    "type" : "single_file",
+    "question" : "API POST /api/auth/login nằm ở tài liệu nào?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_overview#4#0",
+      "docId" : "doc_overview",
+      "specKey" : "Điểm vào & Luồng dữ liệu chính",
+      "score" : 0.45392061701298747,
+      "textPreview150" : "Điểm vào & Luồng dữ liệu chính: Điểm khởi chạy hệ thống đi từ `Module server` qua các API endpoint xử lý xác thực (`fn_server_routes_auth_post_api_aut..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup#0#0",
+      "docId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup",
+      "specKey" : "Mục đích",
+      "score" : 0.41391864328922373,
+      "textPreview150" : "Mục đích: Tải tệp sao lưu dữ liệu từ API `/api/settings/export` về máy người dùng."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_components_auth_auth_gate_auth_gate_handle_login#2#0",
+      "docId" : "doc_fn_src_components_auth_auth_gate_auth_gate_handle_login",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.34320323925319995,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Ngăn chặn hành vi mặc định, gọi `api.post` tới `/auth/login`, lưu kết quả qua `saveAuth` và gọi `onAuthenticated`."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_api_client_api_post#2#0",
+      "docId" : "doc_fn_src_api_client_api_post",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.24806946793276252,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Chuyển đổi `body` thành JSON string và gọi `fn_src_api_client_request` với method POST."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_hooks_use_tasks_use_tasks_add_task#2#0",
+      "docId" : "doc_fn_src_hooks_use_tasks_use_tasks_add_task",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.24209100278568674,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `fn_src_api_client_api_post` để gửi dữ liệu, sau đó cập nhật state `setTasks`."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q04",
+    "type" : "single_file",
+    "question" : "Endpoint lấy thông tin hồ sơ người dùng hiện tại là gì?",
+    "expectedDocIds" : [ "doc-user-02" ],
+    "expectedSpecKeyContains" : [ "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_server_routes_settings_patch_api_settings#2#0",
+      "docId" : "doc_fn_server_routes_settings_patch_api_settings",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.28968272132000145,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Tìm user qua `User.findById`, lấy cài đặt hiện tại thông qua `mergeSettings`, duyệt qua từng phân vùng để gộp dữ liệu `incoming..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_server_routes_auth_post_api_auth_login#0#0",
+      "docId" : "doc_fn_server_routes_auth_post_api_auth_login",
+      "specKey" : "Mục đích",
+      "score" : 0.2773500927286206,
+      "textPreview150" : "Mục đích: Xử lý HTTP POST request tại endpoint `/login` để xác thực danh tính người dùng."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_server_routes_auth_post_api_auth_register#0#0",
+      "docId" : "doc_fn_server_routes_auth_post_api_auth_register",
+      "specKey" : "Mục đích",
+      "score" : 0.26906912115600823,
+      "textPreview150" : "Mục đích: Xử lý HTTP POST request tại endpoint `/register` để tạo mới một tài khoản người dùng."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_server_routes_settings_get_api_settings#1#0",
+      "docId" : "doc_fn_server_routes_settings_get_api_settings",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.2664693529510091,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận `req` chứa thông tin xác thực, trả về JSON chứa đối tượng `settings` (sau khi gọi `mergeSettings`) và thông tin `user`."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_hooks_use_folders_use_folders_add_folder#2#0",
+      "docId" : "doc_fn_src_hooks_use_folders_use_folders_add_folder",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.26207120511017734,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi 'api.post' tới endpoint '/folders', sau đó cập nhật state 'folders' bằng cách thêm đối tượng mới vào mảng hiện tại."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q05",
+    "type" : "single_file",
+    "question" : "Giới hạn tần suất gọi API hồ sơ người dùng (rate limit) là bao nhiêu?",
+    "expectedDocIds" : [ "doc-user-02" ],
+    "expectedSpecKeyContains" : [ "rate_limit" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_components_auth_auth_gate_login_form#0#0",
+      "docId" : "doc_fn_src_components_auth_auth_gate_login_form",
+      "specKey" : "Mục đích",
+      "score" : 0.3535533893200972,
+      "textPreview150" : "Mục đích: Cung cấp giao diện nhập liệu cho người dùng đăng nhập."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_components_views_upcoming_view_add_days#3#0",
+      "docId" : "doc_fn_src_components_views_upcoming_view_add_days",
+      "specKey" : "Kiểm tra hợp lệ & Xử lý lỗi",
+      "score" : 0.30194053629660994,
+      "textPreview150" : "Kiểm tra hợp lệ & Xử lý lỗi: Không có kiểm tra ngoại lệ tường minh, phụ thuộc vào tính hợp lệ của đối tượng Date JavaScript."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_hooks_use_settings_use_settings_save_account#2#0",
+      "docId" : "doc_fn_src_hooks_use_settings_use_settings_save_account",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.2828427103868976,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `api.patch` tới `/settings/account`, sau đó gọi `saveAuth` để cập nhật token/user vào localStorage."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_components_views_upcoming_view_is_same_day#3#0",
+      "docId" : "doc_fn_src_components_views_upcoming_view_is_same_day",
+      "specKey" : "Kiểm tra hợp lệ & Xử lý lỗi",
+      "score" : 0.27735008799879995,
+      "textPreview150" : "Kiểm tra hợp lệ & Xử lý lỗi: Giả định `a` và `b` là các đối tượng `Date` hợp lệ."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_server_models_user_user_schema_compare_password#0#0",
+      "docId" : "doc_fn_server_models_user_user_schema_compare_password",
+      "specKey" : "Mục đích",
+      "score" : 0.27216552572764297,
+      "textPreview150" : "Mục đích: Xác thực mật khẩu người dùng trong quá trình đăng nhập."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q06",
+    "type" : "single_file",
+    "question" : "Authentication dùng JWT Bearer hay session cookie?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "auth_type" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_server_routes_projects_delete_api_projects_id#0#0",
+      "docId" : "doc_fn_server_routes_projects_delete_api_projects_id",
+      "specKey" : "Mục đích",
+      "score" : 0.3333333333333333,
+      "textPreview150" : "Mục đích: Xóa một dự án cụ thể dựa trên ID và dọn dẹp các tác vụ liên quan thuộc sở hữu của người dùng."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_components_views_calendar_view_pill_style#0#0",
+      "docId" : "doc_fn_src_components_views_calendar_view_pill_style",
+      "specKey" : "Mục đích",
+      "score" : 0.3142696700986018,
+      "textPreview150" : "Mục đích: Cung cấp đối tượng style động dùng cho các nút bấm dạng pill (thẻ lọc/chọn chế độ xem) dựa trên trạng thái `active`."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_components_modals_settings_modal_field_select#2#0",
+      "docId" : "doc_fn_src_components_modals_settings_modal_field_select",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.30772871581502653,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Render thẻ `<label>` bọc ngoài span nhãn và thẻ `<select>`, ánh xạ mảng `options` thành các thẻ `<option>` tương ứng."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_app_app_render_with_insights#0#0",
+      "docId" : "doc_fn_src_app_app_render_with_insights",
+      "specKey" : "Mục đích",
+      "score" : 0.30618621576387345,
+      "textPreview150" : "Mục đích: Hỗ trợ render tích hợp bảng phân tích dữ liệu công việc (InsightsPanel) vào giao diện chính."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_components_landing_home_page_animated_words#2#0",
+      "docId" : "doc_fn_src_components_landing_home_page_animated_words",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.2977456530514097,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Sử dụng phương thức `text.split(\" \")` để chia chuỗi thành mảng các từ, sau đó dùng `map` để render từng thẻ `span` với biến CSS..."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q07",
+    "type" : "single_file",
+    "question" : "Route GET /api/users/me trả về thông tin gì?",
+    "expectedDocIds" : [ "doc-user-02" ],
+    "expectedSpecKeyContains" : [ "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_app_app_handle_add_task#1#0",
+      "docId" : "doc_fn_src_app_app_handle_add_task",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.4499770119793112,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận `taskData` chứa thông tin công việc. Trả về Promise từ hàm `addTask`."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_server_routes_settings_get_api_settings#1#0",
+      "docId" : "doc_fn_server_routes_settings_get_api_settings",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.43452410530741015,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận `req` chứa thông tin xác thực, trả về JSON chứa đối tượng `settings` (sau khi gọi `mergeSettings`) và thông tin `user`."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_server_routes_tasks_get_api_tasks#1#0",
+      "docId" : "doc_fn_server_routes_tasks_get_api_tasks",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.4198911064895657,
+      "textPreview150" : "Tham số & Giá trị trả về: Sử dụng thông tin `req.user.id` từ ngữ cảnh xác thực. Trả về mảng JSON chứa các đối tượng công việc hoặc thông báo lỗi."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_server_routes_auth_post_api_auth_login#1#0",
+      "docId" : "doc_fn_server_routes_auth_post_api_auth_login",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.408248288672161,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận `req` chứa thông tin đăng nhập và `res` để trả về kết quả. Trả về JSON chứa token và thông tin user khi thành công, hoặ..."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_components_auth_auth_gate_login_form#1#0",
+      "docId" : "doc_fn_src_components_auth_auth_gate_login_form",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.3772167633700517,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận các props: `onSubmit`, `onSwitchToRegister`, `form`, `setForm`, `error`, `loading`; trả về JSX."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q08",
+    "type" : "single_file",
+    "question" : "API /api/users/me cho phép tối đa bao nhiêu request mỗi phút?",
+    "expectedDocIds" : [ "doc-user-02" ],
+    "expectedSpecKeyContains" : [ "rate_limit" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup#0#0",
+      "docId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup",
+      "specKey" : "Mục đích",
+      "score" : 0.3731012446664366,
+      "textPreview150" : "Mục đích: Tải tệp sao lưu dữ liệu từ API `/api/settings/export` về máy người dùng."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_overview#4#0",
+      "docId" : "doc_overview",
+      "specKey" : "Điểm vào & Luồng dữ liệu chính",
+      "score" : 0.2727723511120349,
+      "textPreview150" : "Điểm vào & Luồng dữ liệu chính: Điểm khởi chạy hệ thống đi từ `Module server` qua các API endpoint xử lý xác thực (`fn_server_routes_auth_post_api_aut..."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_hooks_use_tasks_use_tasks_add_task#2#0",
+      "docId" : "doc_fn_src_hooks_use_tasks_use_tasks_add_task",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.21821788603716757,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `fn_src_api_client_api_post` để gửi dữ liệu, sau đó cập nhật state `setTasks`."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_api_client_api_post#0#0",
+      "docId" : "doc_fn_src_api_client_api_post",
+      "specKey" : "Mục đích",
+      "score" : 0.20801256954646544,
+      "textPreview150" : "Mục đích: Cung cấp giao diện gọi API POST chuẩn hóa cho ứng dụng."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_components_auth_auth_gate_register_form#2#0",
+      "docId" : "doc_fn_src_components_auth_auth_gate_register_form",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.20277677330497773,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Hiển thị `ApiError` và form với các input cho email, tên, mật khẩu và xác nhận mật khẩu."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q09",
+    "type" : "single_file",
+    "question" : "Phương thức HTTP của endpoint /api/auth/login là POST hay GET?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_overview#4#0",
+      "docId" : "doc_overview",
+      "specKey" : "Điểm vào & Luồng dữ liệu chính",
+      "score" : 0.3631364980807384,
+      "textPreview150" : "Điểm vào & Luồng dữ liệu chính: Điểm khởi chạy hệ thống đi từ `Module server` qua các API endpoint xử lý xác thực (`fn_server_routes_auth_post_api_aut..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_components_auth_auth_gate_auth_gate_handle_login#2#0",
+      "docId" : "doc_fn_src_components_auth_auth_gate_auth_gate_handle_login",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.34320323925319995,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Ngăn chặn hành vi mặc định, gọi `api.post` tới `/auth/login`, lưu kết quả qua `saveAuth` và gọi `onAuthenticated`."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_api_client_api_post#2#0",
+      "docId" : "doc_fn_src_api_client_api_post",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3100868349159532,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Chuyển đổi `body` thành JSON string và gọi `fn_src_api_client_request` với method POST."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_components_landing_home_page_animated_words#2#0",
+      "docId" : "doc_fn_src_components_landing_home_page_animated_words",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.28318967096555653,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Sử dụng phương thức `text.split(\" \")` để chia chuỗi thành mảng các từ, sau đó dùng `map` để render từng thẻ `span` với biến CSS..."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_hooks_use_folders_use_folders_reload#2#0",
+      "docId" : "doc_fn_src_hooks_use_folders_use_folders_reload",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.2773500844629441,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Kiểm tra 'isAuthenticated', đặt 'loading' là true, gọi 'api.get' tới '/folders', cập nhật 'folders' nếu dữ liệu là mảng, xử lý ..."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q10",
+    "type" : "single_file",
+    "question" : "Tài liệu xác thực người dùng định nghĩa auth_type nào?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "auth_type" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_server_routes_folders_get_api_folders#0#0",
+      "docId" : "doc_fn_server_routes_folders_get_api_folders",
+      "specKey" : "Mục đích",
+      "score" : 0.3500700356436154,
+      "textPreview150" : "Mục đích: Lấy danh sách thư mục thuộc sở hữu của người dùng đã xác thực."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_server_routes_projects_delete_api_projects_id#0#0",
+      "docId" : "doc_fn_server_routes_projects_delete_api_projects_id",
+      "specKey" : "Mục đích",
+      "score" : 0.2946278255956069,
+      "textPreview150" : "Mục đích: Xóa một dự án cụ thể dựa trên ID và dọn dẹp các tác vụ liên quan thuộc sở hữu của người dùng."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_server_routes_projects_delete_api_projects_id#2#0",
+      "docId" : "doc_fn_server_routes_projects_delete_api_projects_id",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.29277001576244926,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Xác thực qua fn_server_middleware_auth_require_auth, tìm và xóa dự án, sau đó xóa các tác vụ liên quan bằng Task.deleteMany."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_server_routes_auth_post_api_auth_login#0#0",
+      "docId" : "doc_fn_server_routes_auth_post_api_auth_login",
+      "specKey" : "Mục đích",
+      "score" : 0.2886751380167944,
+      "textPreview150" : "Mục đích: Xử lý HTTP POST request tại endpoint `/login` để xác thực danh tính người dùng."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_server_routes_auth_post_api_auth_register#0#0",
+      "docId" : "doc_fn_server_routes_auth_post_api_auth_register",
+      "specKey" : "Mục đích",
+      "score" : 0.2800560285148923,
+      "textPreview150" : "Mục đích: Xử lý HTTP POST request tại endpoint `/register` để tạo mới một tài khoản người dùng."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q11",
+    "type" : "multi_file",
+    "question" : "Sau khi login thành công lấy JWT Bearer token thì gọi endpoint nào để xem profile?",
+    "expectedDocIds" : [ "doc-user-02" ],
+    "expectedSpecKeyContains" : [ "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_components_modals_project_modal_project_modal_handle_close#2#0",
+      "docId" : "doc_fn_src_components_modals_project_modal_project_modal_handle_close",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.32673203122649863,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `resetForm` để xóa dữ liệu, sau đó gọi `onClose` để đóng modal."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_components_layout_view_tabs_view_tabs#2#0",
+      "docId" : "doc_fn_src_components_layout_view_tabs_view_tabs",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3233808348170077,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Dùng phương thức `map` trên mảng `tabs` để render từng nút bấm, gắn lớp `active` nếu `viewMode === tab.id`, và gọi `onChangeVie..."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_app_app_handle_nav_change#2#0",
+      "docId" : "doc_fn_src_app_app_handle_nav_change",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3147557967998918,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi setActiveProjectId(null), gọi setActiveView(view), sau đó kiểm tra nếu view khác 'inbox' thì gọi setViewMode('list')."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_api_client_save_auth#0#0",
+      "docId" : "doc_fn_src_api_client_save_auth",
+      "specKey" : "Mục đích",
+      "score" : 0.2925089754066741,
+      "textPreview150" : "Mục đích: Lưu phiên đăng nhập sau khi xác thực thành công."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_api_client_request#2#0",
+      "docId" : "doc_fn_src_api_client_request",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.29250896749984606,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `getToken` để lấy token, xây dựng headers chứa `Authorization`, gọi `fetch`, kiểm tra mã trạng thái HTTP và phân tích dữ li..."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q12",
+    "type" : "multi_file",
+    "question" : "Luồng xác thực JWT Bearer bắt đầu từ endpoint đăng nhập nào?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "auth_type", "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_components_views_board_view_board_view#0#0",
+      "docId" : "doc_fn_src_components_views_board_view_board_view",
+      "specKey" : "Mục đích",
+      "score" : 0.3458572237057894,
+      "textPreview150" : "Mục đích: Hiển thị danh sách công việc theo cột và tích hợp bảng phân tích."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_components_modals_settings_modal_panel_quick_add#2#0",
+      "docId" : "doc_fn_src_components_modals_settings_modal_panel_quick_add",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3149183298671743,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Sử dụng `SettingsRow` và `Toggle` để quản lý các tùy chọn như phân tích ngày thông minh và vị trí thêm tác vụ."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_components_modals_settings_modal_panel_productivity#1#0",
+      "docId" : "doc_fn_src_components_modals_settings_modal_panel_productivity",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.3102526118217742,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận props { s, patch, t }; trả về JSX component chứa các trường nhập liệu và tùy chọn năng suất."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_app_app_render_with_insights#0#0",
+      "docId" : "doc_fn_src_app_app_render_with_insights",
+      "specKey" : "Mục đích",
+      "score" : 0.3015113428009846,
+      "textPreview150" : "Mục đích: Hỗ trợ render tích hợp bảng phân tích dữ liệu công việc (InsightsPanel) vào giao diện chính."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_components_insights_insights_panel_get_week_index#0#0",
+      "docId" : "doc_fn_src_components_insights_insights_panel_get_week_index",
+      "specKey" : "Mục đích",
+      "score" : 0.28426760979684096,
+      "textPreview150" : "Mục đích: Xác định vị trí ngày trong tuần theo chuẩn lịch bắt đầu từ thứ Hai."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q13",
+    "type" : "multi_file",
+    "question" : "API GET /api/users/me có bị giới hạn số request mỗi phút không?",
+    "expectedDocIds" : [ "doc-user-02" ],
+    "expectedSpecKeyContains" : [ "rate_limit" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_overview#4#0",
+      "docId" : "doc_overview",
+      "specKey" : "Điểm vào & Luồng dữ liệu chính",
+      "score" : 0.3175536654889591,
+      "textPreview150" : "Điểm vào & Luồng dữ liệu chính: Điểm khởi chạy hệ thống đi từ `Module server` qua các API endpoint xử lý xác thực (`fn_server_routes_auth_post_api_aut..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup#0#0",
+      "docId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup",
+      "specKey" : "Mục đích",
+      "score" : 0.3102525987782772,
+      "textPreview150" : "Mục đích: Tải tệp sao lưu dữ liệu từ API `/api/settings/export` về máy người dùng."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_api_client_get_token#1#0",
+      "docId" : "doc_fn_src_api_client_get_token",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.2858309708413961,
+      "textPreview150" : "Tham số & Giá trị trả về: Không có tham số -&gt; string | null"
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_server_middleware_auth_require_auth#3#0",
+      "docId" : "doc_fn_server_middleware_auth_require_auth",
+      "specKey" : "Kiểm tra hợp lệ & Xử lý lỗi",
+      "score" : 0.253747740502671,
+      "textPreview150" : "Kiểm tra hợp lệ & Xử lý lỗi: Nếu header không tồn tại hoặc không bắt đầu bằng `Bearer `, trả về lỗi 401 \"Authorization token required\". Nếu `jwt.verif..."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_hooks_use_projects_use_projects_add_project#3#0",
+      "docId" : "doc_fn_src_hooks_use_projects_use_projects_add_project",
+      "specKey" : "Kiểm tra hợp lệ & Xử lý lỗi",
+      "score" : 0.2528608776628977,
+      "textPreview150" : "Kiểm tra hợp lệ & Xử lý lỗi: Không có kiểm tra lỗi nội bộ, dựa vào `api.post`."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q14",
+    "type" : "multi_file",
+    "question" : "Để gọi /api/users/me cần loại token xác thực gì từ hệ thống auth?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "auth_type" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_server_routes_projects_post_api_projects#2#0",
+      "docId" : "doc_fn_server_routes_projects_post_api_projects",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3392002606511077,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Xác thực qua fn_server_middleware_auth_require_auth, kiểm tra tên dự án, gọi fn_server_routes_projects_normalize_shared_with để..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_overview#0#0",
+      "docId" : "doc_overview",
+      "specKey" : "Tổng quan hệ thống",
+      "score" : 0.3214285724929402,
+      "textPreview150" : "Tổng quan hệ thống: Ứng dụng TodoAppCloud quản lý công việc và thời gian, cung cấp tính năng đồng bộ cloud, quản lý lịch biểu, tác vụ, dự án, thư mục,..."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_server_routes_folders_post_api_folders#2#0",
+      "docId" : "doc_fn_server_routes_folders_post_api_folders",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3061862177417462,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `requireAuth`, kiểm tra `name`, gọi `Folder.create` với `userId` từ token."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_components_modals_share_project_modal_share_project_modal_add_member#2#0",
+      "docId" : "doc_fn_src_components_modals_share_project_modal_share_project_modal_add_member",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3061862177417462,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `isValidEmail`, kiểm tra trùng lặp, tạo object thành viên mới và gọi `saveMembers`."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_overview#4#0",
+      "docId" : "doc_overview",
+      "specKey" : "Điểm vào & Luồng dữ liệu chính",
+      "score" : 0.30004959069358694,
+      "textPreview150" : "Điểm vào & Luồng dữ liệu chính: Điểm khởi chạy hệ thống đi từ `Module server` qua các API endpoint xử lý xác thực (`fn_server_routes_auth_post_api_aut..."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q15",
+    "type" : "multi_file",
+    "question" : "Hệ thống có những endpoint nào cho auth login và user profile?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_overview#2#0",
+      "docId" : "doc_overview",
+      "specKey" : "Các phân hệ / Module chính",
+      "score" : 0.37397877898535425,
+      "textPreview150" : "Các phân hệ / Module chính: Hệ thống bao gồm các module chính: `Module server`, `Module Feature: Auth`, `Module Feature: Setting`, `Module Feature: Ca..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_overview#3#0",
+      "docId" : "doc_overview",
+      "specKey" : "Luồng tương tác liên Module",
+      "score" : 0.34324756262141354,
+      "textPreview150" : "Luồng tương tác liên Module: Module Calendar tương tác sâu với Setting, Board, Task, Project, Folder và Home. Module Task kết nối mạnh mẽ tới Board, A..."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_components_insights_insights_panel_insights_panel#0#0",
+      "docId" : "doc_fn_src_components_insights_insights_panel_insights_panel",
+      "specKey" : "Mục đích",
+      "score" : 0.3363364014450103,
+      "textPreview150" : "Mục đích: Tổng hợp và hiển thị số liệu thống kê công việc cho dự án."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_components_views_today_view_today_view#2#0",
+      "docId" : "doc_fn_src_components_views_today_view_today_view",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.29565618313511594,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Lọc `tasks` bằng `isToday`, render `TaskItem` cho mỗi công việc, và chuyển đổi giữa nút thêm và `AddTaskInline`."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_components_insights_insights_panel_sort_risk_tasks#0#0",
+      "docId" : "doc_fn_src_components_insights_insights_panel_sort_risk_tasks",
+      "specKey" : "Mục đích",
+      "score" : 0.28915746568378053,
+      "textPreview150" : "Mục đích: Ưu tiên hiển thị các công việc quá hạn và có mức ưu tiên cao nhất."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q16",
+    "type" : "multi_file",
+    "question" : "Bearer token cấp ở /api/auth/login dùng để xác thực cho API hồ sơ nào?",
+    "expectedDocIds" : [ "doc-user-02" ],
+    "expectedSpecKeyContains" : [ "endpoint" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_overview#4#0",
+      "docId" : "doc_overview",
+      "specKey" : "Điểm vào & Luồng dữ liệu chính",
+      "score" : 0.4005009457795566,
+      "textPreview150" : "Điểm vào & Luồng dữ liệu chính: Điểm khởi chạy hệ thống đi từ `Module server` qua các API endpoint xử lý xác thực (`fn_server_routes_auth_post_api_aut..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup#0#0",
+      "docId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup",
+      "specKey" : "Mục đích",
+      "score" : 0.34238118899987086,
+      "textPreview150" : "Mục đích: Tải tệp sao lưu dữ liệu từ API `/api/settings/export` về máy người dùng."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_server_routes_tasks_post_api_tasks#2#0",
+      "docId" : "doc_fn_server_routes_tasks_post_api_tasks",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.32444285077359725,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Kiểm tra title, xác thực projectId qua Project.findOne, sau đó gọi Task.create để lưu dữ liệu."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_hooks_use_settings_use_settings_save_account#2#0",
+      "docId" : "doc_fn_src_hooks_use_settings_use_settings_save_account",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.32118201508677824,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `api.patch` tới `/settings/account`, sau đó gọi `saveAuth` để cập nhật token/user vào localStorage."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_server_routes_projects_post_api_projects#2#0",
+      "docId" : "doc_fn_server_routes_projects_post_api_projects",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3112715013352105,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Xác thực qua fn_server_middleware_auth_require_auth, kiểm tra tên dự án, gọi fn_server_routes_projects_normalize_shared_with để..."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q17",
+    "type" : "multi_file",
+    "question" : "Khi người dùng đã có JWT Bearer từ login thì rate_limit của /api/users/me là bao nhiêu?",
+    "expectedDocIds" : [ "doc-user-02" ],
+    "expectedSpecKeyContains" : [ "rate_limit" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_api_client_load_saved_auth#0#0",
+      "docId" : "doc_fn_src_api_client_load_saved_auth",
+      "specKey" : "Mục đích",
+      "score" : 0.3162277807351009,
+      "textPreview150" : "Mục đích: Khôi phục phiên đăng nhập của người dùng từ localStorage của trình duyệt."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_hooks_use_folders_use_folders_update_folder#1#0",
+      "docId" : "doc_fn_src_hooks_use_folders_use_folders_update_folder",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.30237157955000277,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận vào 'id' (string) và 'data' (object); trả về 'updated' (object) là thư mục sau khi cập nhật."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_app_app_handle_authenticated#1#0",
+      "docId" : "doc_fn_src_app_app_handle_authenticated",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.30237157955000277,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận vào `authData` (object chứa thông tin người dùng và token); không trả về giá trị."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_hooks_use_tasks_use_tasks_update_task#1#0",
+      "docId" : "doc_fn_src_hooks_use_tasks_use_tasks_update_task",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.2864459508272597,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận vào 'id' (string) và 'data' (object). Trả về Promise chứa đối tượng công việc đã cập nhật từ server."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_api_client_api_get#1#0",
+      "docId" : "doc_fn_src_api_client_api_get",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.2797514451882786,
+      "textPreview150" : "Tham số & Giá trị trả về: Nhận vào `path` (string); trả về kết quả từ `request`."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  }, {
+    "id" : "q18",
+    "type" : "multi_file",
+    "question" : "Cơ chế auth_type của API đăng nhập trước khi truy cập GET /api/users/me là gì?",
+    "expectedDocIds" : [ "doc-auth-01" ],
+    "expectedSpecKeyContains" : [ "auth_type" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_components_auth_auth_gate_api_error#2#0",
+      "docId" : "doc_fn_src_components_auth_auth_gate_api_error",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.3670651600991751,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Kiểm tra biến message, nếu không có trả về null, ngược lại render thẻ p với className là 'auth-api-error'."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_components_modals_settings_modal_panel_productivity_toggle_day#2#0",
+      "docId" : "doc_fn_src_components_modals_settings_modal_panel_productivity_toggle_day",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.32118201508677824,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Kiểm tra sự tồn tại của `day` trong `s.daysOff`, cập nhật mảng và gọi `fn_src_api_client_api_patch`."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_hooks_use_tasks_use_tasks_reload#2#0",
+      "docId" : "doc_fn_src_hooks_use_tasks_use_tasks_reload",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.31578947368421056,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Kiểm tra `isAuthenticated`, gọi `fn_src_api_client_api_get`, cập nhật `setTasks` hoặc `setError`."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_app_app_handle_save_settings#3#0",
+      "docId" : "doc_fn_src_app_app_handle_save_settings",
+      "specKey" : "Kiểm tra hợp lệ & Xử lý lỗi",
+      "score" : 0.3149448897775532,
+      "textPreview150" : "Kiểm tra hợp lệ & Xử lý lỗi: Kiểm tra tính tồn tại của `Notification` API trước khi xin quyền thông báo."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_hooks_use_tasks_use_tasks_toggle_task#2#0",
+      "docId" : "doc_fn_src_hooks_use_tasks_use_tasks_toggle_task",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.30037571100964855,
+      "textPreview150" : "Luồng xử lý & Gọi hàm: Gọi `fn_src_api_client_api_patch` tới `/tasks/:id/toggle`, cập nhật state `tasks`."
+    } ],
+    "suggestedReasons" : [ "DOC_NOT_INDEXED" ],
+    "humanVerifiedReason" : ""
+  } ],
+  "missedByReasonGroup" : {
+    "DOC_NOT_INDEXED" : 18,
+    "IDENTIFIER_IN_QUERY" : 0,
+    "CHUNK_TOO_LONG" : 0,
+    "MULTI_DOC_PARTIAL" : 0,
+    "LANGUAGE_MISMATCH" : 0,
+    "LABEL_SUSPECT" : 0
+  },
+  "recommendations" : [ "Hiện đang chạy với FakeEmbeddingService (băm từ vựng cục bộ, không hiểu ngữ nghĩa đồng nghĩa Việt-Anh). Cần đo lại với mô hình embedding thực tế (ví dụ bge-m3 qua Ollama hoặc text-embedding-3-small) trước khi chốt ngưỡng điểm cho tầng Chat.", "Dù hiện có 0 câu trượt gắn nhãn IDENTIFIER_IN_QUERY, với các truy vấn nêu đích danh tên hàm hoặc tên file (như login, auth.js), tầng Chat vẫn nên kết hợp gọi SearchFacade.findNodes / findNodesByFile bên cạnh searchDocs.", "Có 18 câu trượt thuộc nhóm DOC_NOT_INDEXED: cần kiểm tra lại xem expected_doc_ids trong bộ câu hỏi có khớp với doc_id thực tế trong MySQL/Qdrant hay tài liệu có specs rỗng.", "Điểm top_score của câu bẫy và câu thường chưa tách biệt rõ ràng: tầng Chat không nên chỉ chặn cứng theo ngưỡng cosine mà cần hướng dẫn prompt từ chối trả lời khi ngữ cảnh không chứa thông tin được hỏi." ]
+}

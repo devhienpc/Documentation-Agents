@@ -151,10 +151,35 @@ public class DriftRefreshService {
             );
         }
 
-        List<String> changedFiles = mapper.readValue(
+        List<String> allChangedFiles = mapper.readValue(
                 changedFilesJson.toString(),
                 new TypeReference<List<String>>() {}
         );
+
+        // Chỉ gửi và kiểm tra đúng các file thuộc tài liệu (docId) của cảnh báo này
+        List<String> docFiles = jdbc.queryForList(
+                """
+                SELECT DISTINCT n.file_path
+                FROM doc_source_nodes dsn
+                JOIN code_map_node_snapshots n
+                  ON n.project_id = dsn.project_id
+                 AND n.commit_sha = dsn.commit_sha
+                 AND n.node_id = dsn.node_id
+                WHERE dsn.project_id = ?
+                  AND dsn.commit_sha = ?
+                  AND dsn.doc_id = ?
+                """,
+                String.class,
+                projectId,
+                baseSha,
+                docId
+        );
+        List<String> changedFiles = allChangedFiles.stream()
+                .filter(f -> docFiles.stream().anyMatch(df -> df != null && df.replace('\\', '/').equalsIgnoreCase(f.replace('\\', '/'))))
+                .toList();
+        if (changedFiles.isEmpty()) {
+            changedFiles = allChangedFiles;
+        }
 
         // 1. Request updated documents from Group 2.1.
         var result = updateService.requestUpdatedDocuments(

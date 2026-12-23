@@ -9,12 +9,14 @@ import com.example.docsportal.domain.IngestionRepository;
 import com.example.docsportal.domain.ProjectQueryRepository;
 import com.example.docsportal.domain.ProjectStatus;
 import com.example.docsportal.drift.DriftClassificationService;
+import com.example.docsportal.drift.DriftStatus;
 import com.example.docsportal.dto.AnalyzeJobResponse;
 import com.example.docsportal.dto.AnalyzeRequest;
 import com.example.docsportal.dto.JobResult;
 import com.example.docsportal.search.IndexingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 
 import java.util.List;
@@ -39,6 +41,7 @@ public class AnalysisJobService {
     private final ProjectQueryRepository projectQueryRepository;
     private final ProjectService projectService;
     private final DriftClassificationService driftClassificationService;
+    private final JdbcTemplate jdbcTemplate;
 
     public AnalysisJobService(
             Group21Client group21Client,
@@ -49,7 +52,8 @@ public class AnalysisJobService {
             DriftAnalysisService driftAnalysisService,
             ProjectQueryRepository projectQueryRepository,
             ProjectService projectService,
-            DriftClassificationService driftClassificationService
+            DriftClassificationService driftClassificationService,
+            JdbcTemplate jdbcTemplate
     ) {
         this.group21Client = group21Client;
         this.ingestionService = ingestionService;
@@ -60,6 +64,7 @@ public class AnalysisJobService {
         this.projectQueryRepository = projectQueryRepository;
         this.projectService = projectService;
         this.driftClassificationService = driftClassificationService;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     public record IngestOutcome(
@@ -114,51 +119,79 @@ public class AnalysisJobService {
             }
 
             String effectiveCommit = result.commitSha();
+            String effectiveBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
 
-            Long existingProjectId = projectQueryRepository.findAllProjects()
-                    .stream()
-                    .filter(p -> repoUrl != null && repoUrl.equals(p.repoUrl()))
-                    .map(ProjectQueryRepository.ProjectRow::id)
-                    .findFirst()
-                    .orElse(null);
+            String baseCommitSha = projectQueryRepository.findLatestCommitShaByProjectId(projectId);
+            String trackedBranch = findTrackedBranch(projectId);
+            boolean isSecondaryBranch = baseCommitSha != null
+                    && !baseCommitSha.isBlank()
+                    && trackedBranch != null
+                    && !trackedBranch.isBlank()
+                    && !trackedBranch.equals(effectiveBranch);
 
-            String baseCommitSha = existingProjectId != null
-                    ? projectQueryRepository.findLatestCommitShaByProjectId(existingProjectId)
-                    : null;
-
-            ingestionService.ingest(repoUrl, projectName, result);
-
+            // Đồng bộ git/source_files của commit mới trước để git diff có đủ cả base và head
             codeSourceService.syncRepository(projectId, repoUrl, effectiveCommit);
 
+            // Chạy so sánh và phân loại Doc-Drift TRƯỚC khi ghi đè documents/code_map_nodes sang commit mới
             List<String> affectedDocIds = List.of();
+            boolean majorDriftPendingReview = false;
             if (baseCommitSha != null
                     && !baseCommitSha.isBlank()
                     && !baseCommitSha.equals(effectiveCommit)) {
-                DriftResult driftResult = driftAnalysisService.analyzeDrift(
-                        projectId, repoUrl, baseCommitSha, effectiveCommit
-                );
-                affectedDocIds = driftResult.affectedDocIds();
-                log.info(
-                        "Affected docIds cho projectId={} ({} -> {}): {}",
-                        projectId, baseCommitSha, effectiveCommit, affectedDocIds
-                );
                 try {
+                    DriftResult driftResult = driftAnalysisService.analyzeDrift(
+                            projectId, repoUrl, baseCommitSha, effectiveCommit
+                    );
+                    affectedDocIds = driftResult.affectedDocIds();
+                    log.info(
+                            "Affected docIds cho projectId={} ({} -> {}, branch={}): {} (changedFiles={})",
+                            projectId, baseCommitSha, effectiveCommit, effectiveBranch,
+                            affectedDocIds, driftResult.changedFiles().size()
+                    );
                     String[] ownerRepo = extractOwnerRepo(repoUrl);
-                    String effectiveBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
                     var classified = driftClassificationService.classifyAndSave(
                             driftResult, ownerRepo[0], ownerRepo[1], effectiveBranch
                     );
                     log.info(
-                            "Doc-Drift phân loại cho projectId={} ({} -> {}): status={}, affectedDocs={}",
+                            "Doc-Drift phân loại cho projectId={} ({} -> {}): status={}, affectedDocs={}, reason={}",
                             projectId, baseCommitSha, effectiveCommit,
-                            classified.status(), classified.affectedDocIds()
+                            classified.status(), classified.affectedDocIds(), classified.reason()
                     );
+                    if (classified.status() == DriftStatus.MAJOR_DRIFT) {
+                        majorDriftPendingReview = true;
+                        affectedDocIds = classified.affectedDocIds();
+                    }
                 } catch (Exception ex) {
-                    log.warn(
-                            "Không thể phân loại/lưu Doc-Drift tự động cho projectId={}: {}",
-                            projectId, ex.getMessage()
+                    log.error(
+                            "Không thể phân loại/lưu Doc-Drift tự động cho projectId={} ({} -> {}): {}",
+                            projectId, baseCommitSha, effectiveCommit, ex.getMessage(), ex
                     );
                 }
+            }
+
+            if (isSecondaryBranch) {
+                // Nhánh phụ (khác tracked_branch): chỉ so sánh & tạo cảnh báo drift, KHÔNG ghi đè tài liệu nhánh chính
+                ingestionRepository.updateProjectStatus(projectId, ProjectStatus.READY);
+                log.info(
+                        "Nhánh phụ '{}' khác tracked_branch '{}' cho projectId={}: giữ nguyên tài liệu nhánh chính ({}), không ghi đè.",
+                        effectiveBranch, trackedBranch, projectId, baseCommitSha
+                );
+                return new IngestOutcome(projectId, result, affectedDocIds);
+            }
+
+            if (majorDriftPendingReview) {
+                // Giữ nguyên tài liệu và latest_commit_sha của commit cũ để người dùng xem cảnh báo tại /drift rồi bấm Cập nhật
+                ingestionRepository.updateProjectStatus(projectId, ProjectStatus.READY);
+                log.info(
+                        "Phát hiện MAJOR_DRIFT cho projectId={} ({} -> {}): giữ nguyên tài liệu gốc, chờ duyệt tại /drift (affectedDocs={}).",
+                        projectId, baseCommitSha, effectiveCommit, affectedDocIds
+                );
+                return new IngestOutcome(projectId, result, affectedDocIds);
+            }
+
+            ingestionService.ingest(repoUrl, projectName, result);
+            if (trackedBranch == null || trackedBranch.isBlank()) {
+                updateTrackedBranch(projectId, effectiveBranch);
             }
 
             try {
@@ -178,6 +211,23 @@ public class AnalysisJobService {
             }
             throw ex;
         }
+    }
+
+    private String findTrackedBranch(Long projectId) {
+        List<String> rows = jdbcTemplate.query(
+                "SELECT tracked_branch FROM projects WHERE id = ?",
+                (rs, rowNum) -> rs.getString("tracked_branch"),
+                projectId
+        );
+        return rows.stream().filter(s -> s != null && !s.isBlank()).findFirst().orElse(null);
+    }
+
+    private void updateTrackedBranch(Long projectId, String branch) {
+        jdbcTemplate.update(
+                "UPDATE projects SET tracked_branch = ? WHERE id = ?",
+                branch,
+                projectId
+        );
     }
 
     private static String[] extractOwnerRepo(String repoUrl) {

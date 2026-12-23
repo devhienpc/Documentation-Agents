@@ -1,5 +1,6 @@
 package com.example.docsportal.search;
 
+import com.example.docsportal.dto.CodeMapNode;
 import com.example.docsportal.dto.DocumentDto;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -8,10 +9,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -102,6 +105,15 @@ public class IndexingService {
         long startTime = System.currentTimeMillis();
 
         List<DocumentDto> documents = documentSource.loadDocuments(projectId, cleanCommitSha);
+        Map<String, CodeMapNode> nodeIndex = Map.of();
+        if (chunker.isContextPrefixEnabled()) {
+            List<CodeMapNode> nodes = documentSource.loadNodes(projectId, cleanCommitSha);
+            if (nodes != null && !nodes.isEmpty()) {
+                nodeIndex = nodes.stream()
+                        .filter(n -> n != null && n.nodeId() != null)
+                        .collect(Collectors.toMap(CodeMapNode::nodeId, Function.identity(), (a, b) -> a, LinkedHashMap::new));
+            }
+        }
         vectorStore.ensureCollection(embeddingService.dimension());
 
         Map<String, String> existingHashes = vectorStore.findChunkHashes(projectId, cleanCommitSha);
@@ -122,13 +134,13 @@ public class IndexingService {
                 if (doc == null || doc.docId() == null || doc.docId().isBlank()) {
                     throw new IllegalArgumentException("Tài liệu thiếu doc_id hợp lệ");
                 }
-                if (doc.specs() == null || doc.specs().isEmpty()) {
+                if ((doc.specs() == null || doc.specs().isEmpty()) && !chunker.isFallbackMarkdownEnabled()) {
                     log.warn("Tài liệu '{}' không có specs hoặc specs rỗng, bỏ qua không dừng lập chỉ mục.", doc.docId());
                     indexedDocuments++;
                     continue;
                 }
 
-                List<Chunk> docChunks = chunker.chunk(projectId, cleanCommitSha, doc);
+                List<Chunk> docChunks = chunker.chunk(projectId, cleanCommitSha, doc, nodeIndex);
                 for (Chunk c : docChunks) {
                     allCurrentChunks.add(c);
                     currentChunkIds.add(c.chunkId());

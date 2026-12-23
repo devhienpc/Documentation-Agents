@@ -5,6 +5,7 @@ import com.example.docsportal.dto.JobResult;
 import com.example.docsportal.ingestion.AnalysisJobService;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -68,8 +69,7 @@ public class ProjectController {
      * Kích hoạt phân tích repo qua Nhóm 2.1 (hoặc mock-2.1), nạp JSON + mã nguồn gốc vào MySQL và lập chỉ mục Qdrant.
      */
     @PostMapping("/analyze")
-    public Map<String, Object> analyzeProject(@RequestBody AnalyzeUrlRequest request)
-            throws TimeoutException, InterruptedException {
+    public Map<String, Object> analyzeProject(@RequestBody AnalyzeUrlRequest request) {
         if (request == null || request.repoUrl() == null || request.repoUrl().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "repo_url không được để trống");
         }
@@ -77,12 +77,31 @@ public class ProjectController {
         String branch = (request.branch() != null && !request.branch().isBlank()) ? request.branch().trim() : "main";
         String projectName = extractProjectName(repoUrl);
 
-        AnalysisJobService.IngestOutcome outcome = analysisJobService.runAndIngestFull(
-                repoUrl,
-                projectName,
-                branch,
-                null
-        );
+        AnalysisJobService.IngestOutcome outcome;
+        try {
+            outcome = analysisJobService.runAndIngestFull(
+                    repoUrl,
+                    projectName,
+                    branch,
+                    null
+            );
+        } catch (TimeoutException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.GATEWAY_TIMEOUT,
+                    "Dịch vụ phân tích Nhóm 2.1 mất quá nhiều thời gian phản hồi. Vui lòng thử lại."
+            );
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(
+                    HttpStatus.INTERNAL_SERVER_ERROR,
+                    "Tiến trình phân tích bị gián đoạn."
+            );
+        } catch (RestClientResponseException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Dịch vụ Nhóm 2.1 trả về lỗi HTTP " + ex.getStatusCode().value() + ": " + ex.getStatusText()
+            );
+        }
         JobResult r = outcome.result();
 
         Map<String, Object> response = new LinkedHashMap<>();

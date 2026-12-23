@@ -30,7 +30,8 @@ public record DriftCase(
         String labeledBy,
 
         @JsonProperty("ambiguous") boolean ambiguous,
-        @JsonProperty("sample") boolean sample
+        @JsonProperty("sample") boolean sample,
+        @JsonProperty("split") String split
 ) {
     public DriftCase {
         changedFiles = changedFiles != null
@@ -38,6 +39,29 @@ public record DriftCase(
 
         expectedAffectedDocIds = expectedAffectedDocIds != null
                 ? List.copyOf(expectedAffectedDocIds) : List.of();
+
+        split = (split != null && !split.isBlank()) ? split.trim() : null;
+    }
+
+    /**
+     * Constructor tương thích ngược 12 tham số (khi ca chưa có trường {@code split}).
+     */
+    public DriftCase(
+            String caseId,
+            String baseSha,
+            String caseSha,
+            String forkRepo,
+            List<String> changedFiles,
+            String description,
+            String label,
+            List<String> expectedAffectedDocIds,
+            String reason,
+            String labeledBy,
+            boolean ambiguous,
+            boolean sample
+    ) {
+        this(caseId, baseSha, caseSha, forkRepo, changedFiles, description, label,
+                expectedAffectedDocIds, reason, labeledBy, ambiguous, sample, null);
     }
 
     public static class LabeledByDeserializer

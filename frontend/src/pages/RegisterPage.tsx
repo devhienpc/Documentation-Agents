@@ -49,8 +49,8 @@ export default function RegisterPage() {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
 
-  const [fullName, setFullName] = useState<string>('');
-  const [identifier, setIdentifier] = useState<string>('');
+  const [username, setUsername] = useState<string>('');
+  const [email, setEmail] = useState<string>('');
   const [password, setPassword] = useState<string>('');
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showPassword, setShowPassword] = useState<boolean>(false);
@@ -66,13 +66,28 @@ export default function RegisterPage() {
     event.preventDefault();
     setErrorMessage(null);
 
-    const trimmedName = fullName.trim();
-    const trimmedId = identifier.trim();
+    const trimmedUsername = username.trim();
+    const trimmedEmail = email.trim();
     const trimmedPass = password.trim();
     const trimmedConfirm = confirmPassword.trim();
 
-    if (!trimmedName || !trimmedId || !trimmedPass || !trimmedConfirm) {
-      setErrorMessage('Vui lòng điền đầy đủ họ tên, email/tên đăng nhập và mật khẩu.');
+    if (!trimmedUsername || !trimmedEmail || !trimmedPass || !trimmedConfirm) {
+      setErrorMessage('Vui lòng điền đầy đủ tên đăng nhập, email và mật khẩu.');
+      return;
+    }
+
+    if (!/^[a-zA-Z0-9._-]{3,50}$/.test(trimmedUsername)) {
+      setErrorMessage('Tên đăng nhập phải từ 3–50 ký tự, chỉ gồm chữ cái không dấu, số, ".", "_" hoặc "-".');
+      return;
+    }
+
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setErrorMessage('Email không đúng định dạng.');
+      return;
+    }
+
+    if (trimmedPass.length < 8 || !/^(?=.*[A-Za-z])(?=.*\d).+$/.test(trimmedPass)) {
+      setErrorMessage('Mật khẩu phải từ 8 ký tự trở lên và chứa ít nhất 1 chữ cái và 1 chữ số.');
       return;
     }
 
@@ -83,12 +98,12 @@ export default function RegisterPage() {
 
     setIsSubmitting(true);
     try {
-      await registerRequest(trimmedName, trimmedId, trimmedPass);
+      await registerRequest(trimmedUsername, trimmedEmail, trimmedPass);
       navigate('/login', {
         replace: true,
         state: {
           registeredMessage: 'Đăng ký thành công! Vui lòng đăng nhập với tài khoản vừa tạo.',
-          prefillIdentifier: trimmedId,
+          prefillIdentifier: trimmedUsername,
         },
       });
     } catch (err) {
@@ -119,33 +134,33 @@ export default function RegisterPage() {
 
         <form className="login-form" onSubmit={handleSubmit} noValidate>
           <div className="login-field">
-            <label htmlFor="register-fullname" className="login-label">
-              Họ và tên
+            <label htmlFor="register-username" className="login-label">
+              Tên đăng nhập
             </label>
             <input
-              id="register-fullname"
+              id="register-username"
               type="text"
               className="login-input"
-              placeholder="Nguyễn Văn A"
-              autoComplete="name"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
+              placeholder="nguyenvana (3–50 ký tự, không dấu)"
+              autoComplete="username"
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
               disabled={isSubmitting}
             />
           </div>
 
           <div className="login-field">
-            <label htmlFor="register-identifier" className="login-label">
-              Email hoặc tên đăng nhập
+            <label htmlFor="register-email" className="login-label">
+              Email
             </label>
             <input
-              id="register-identifier"
-              type="text"
+              id="register-email"
+              type="email"
               className="login-input"
               placeholder="name@company.com"
-              autoComplete="username"
-              value={identifier}
-              onChange={(e) => setIdentifier(e.target.value)}
+              autoComplete="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
               disabled={isSubmitting}
             />
           </div>
@@ -159,7 +174,7 @@ export default function RegisterPage() {
                 id="register-password"
                 type={showPassword ? 'text' : 'password'}
                 className="login-input login-input--password"
-                placeholder="Nhập mật khẩu"
+                placeholder="Tối thiểu 8 ký tự (gồm chữ và số)"
                 autoComplete="new-password"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}

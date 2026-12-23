@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { describeError } from '../api/client';
 import { fetchLibraryProjects, findDuplicateLibraryProject } from '../api/libraryApi';
@@ -6,7 +6,15 @@ import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import type { LibraryProject } from '../data/mockLibraryData';
 import { useAnalyzeJob } from '../hooks/useAnalyzeJob';
 
-const BRANCHES = ['main', 'master', 'develop'] as const;
+const DEFAULT_BRANCHES: string[] = ['main', 'master', 'develop'];
+
+function parseOwnerRepo(url: string): { owner: string; repo: string } | null {
+  const match = url.trim().match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
+  if (!match) {
+    return null;
+  }
+  return { owner: match[1], repo: match[2] };
+}
 
 const SAMPLE_REPOS = [
   {
@@ -41,6 +49,9 @@ export default function HomePage() {
   const { state, start, cancel, reset } = useAnalyzeJob();
   const [localRepoUrl, setLocalRepoUrl] = useState('');
   const [localBranch, setLocalBranch] = useState<string>('main');
+  const [branches, setBranches] = useState<string[]>(DEFAULT_BRANCHES);
+  const [isLoadingBranches, setIsLoadingBranches] = useState<boolean>(false);
+  const [branchNotice, setBranchNotice] = useState<string | null>(null);
   const [urlError, setUrlError] = useState<string | null>(null);
   const [isCheckingDuplicate, setIsCheckingDuplicate] = useState<boolean>(false);
   const [duplicateConfirm, setDuplicateConfirm] = useState<PendingDuplicateConfirm | null>(null);
@@ -49,6 +60,66 @@ export default function HomePage() {
   const setRepoUrl = analyzeCtx ? analyzeCtx.setRepoUrlInput : setLocalRepoUrl;
   const branch = analyzeCtx ? analyzeCtx.branchInput : localBranch;
   const setBranch = analyzeCtx ? analyzeCtx.setBranchInput : setLocalBranch;
+
+  useEffect(() => {
+    const parsed = parseOwnerRepo(repoUrl);
+    if (!parsed) {
+      setBranches(DEFAULT_BRANCHES);
+      setBranchNotice(null);
+      setIsLoadingBranches(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setIsLoadingBranches(true);
+      setBranchNotice(null);
+      try {
+        const res = await fetch(
+          `https://api.github.com/repos/${encodeURIComponent(parsed.owner)}/${encodeURIComponent(parsed.repo)}/branches?per_page=100`,
+          { signal: controller.signal }
+        );
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
+        const data = (await res.json()) as Array<{ name?: string }>;
+        const names = data
+          .map((b) => (typeof b.name === 'string' ? b.name.trim() : ''))
+          .filter(Boolean);
+        if (names.length > 0) {
+          setBranches(names);
+          setBranch(
+            names.includes(branch)
+              ? branch
+              : names.includes('main')
+                ? 'main'
+                : names.includes('master')
+                  ? 'master'
+                  : names[0]
+          );
+          setBranchNotice(null);
+        } else {
+          setBranches(DEFAULT_BRANCHES);
+        }
+      } catch (err) {
+        if (controller.signal.aborted) {
+          return;
+        }
+        setBranches(DEFAULT_BRANCHES);
+        setBranchNotice('Không tải được danh sách nhánh từ GitHub, đang dùng danh sách mặc định.');
+      } finally {
+        if (!controller.signal.aborted) {
+          setIsLoadingBranches(false);
+        }
+      }
+    }, 500);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [repoUrl]);
 
   const isProcessing = state.phase === 'processing';
   const isBusy = isProcessing || isCheckingDuplicate;
@@ -232,13 +303,18 @@ export default function HomePage() {
                 className="home-branch-select"
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
-                disabled={isBusy}
+                disabled={isBusy || isLoadingBranches}
+                title={branchNotice ?? 'Chọn nhánh của repository'}
               >
-                {BRANCHES.map((name) => (
-                  <option key={name} value={name}>
-                    {name}
-                  </option>
-                ))}
+                {isLoadingBranches ? (
+                  <option value={branch}>Đang tải nhánh...</option>
+                ) : (
+                  branches.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))
+                )}
               </select>
               <span className="branch-select-chevron" aria-hidden="true" />
             </div>
