@@ -63,7 +63,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
                         .requestMatchers("/api/admin/**", "/api/users/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/projects/*").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/projects/analyze", "/api/projects/*/drift/check").hasAnyRole("DEV", "ADMIN")
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/projects/analyze", "/api/projects/*/drift/check", "/api/projects/*/drift/classify",
+                                "/api/projects/*/drift-alerts/*/update", "/api/v1/projects/*/drift-alerts/*/update",
+                                "/api/projects/*/analysis-jobs/*/reload").hasAnyRole("DEV", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/chat", "/api/projects/*/chat").hasAnyRole("DEV", "ADMIN")
                         .anyRequest().authenticated()
                 )

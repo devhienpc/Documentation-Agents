@@ -12,6 +12,7 @@ import java.util.stream.Stream;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 
 public final class SourceFileProcessor {
     public static final long DEFAULT_MAX_FILE_SIZE_BYTES = 524_288L;
@@ -145,14 +146,14 @@ public final class SourceFileProcessor {
             }
         }
         if (Files.isRegularFile(path)) {
-            String fileName = path.getFileName().toString().toLowerCase();
-            for (String ext : BINARY_EXTS) {
-                if (fileName.endsWith(ext)) {
-                    return true;
-                }
-            }
+            return hasBinaryExtension(path);
         }
         return false;
+    }
+
+    public static boolean hasBinaryExtension(Path file) {
+        String fileName = file.getFileName().toString().toLowerCase(Locale.ROOT);
+        return BINARY_EXTS.stream().anyMatch(fileName::endsWith);
     }
 
     public static void deleteTempDirQuietly(Path tempDir) {
@@ -211,7 +212,11 @@ public final class SourceFileProcessor {
                 totalFilesSeen++;
 
                 if (isSkippedPath(repoRoot, file)) {
-                    skippedIgnoredCount++;
+                    if (hasBinaryExtension(file)) {
+                        skippedBinaryCount++;
+                    } else {
+                        skippedIgnoredCount++;
+                    }
                     continue;
                 }
 

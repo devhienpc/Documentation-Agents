@@ -1,5 +1,6 @@
 package com.example.docsportal.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 
@@ -15,11 +16,22 @@ public record JobResult(
         @JsonProperty("deduplicated") Boolean deduplicated,
         @JsonProperty("error") JobError error,
         @JsonProperty("code_map") List<CodeMapNode> codeMap,
-        @JsonProperty("documents") List<DocumentDto> documents
+        @JsonProperty("documents") List<DocumentDto> documents,
+        @JsonIgnore String rawJson
 ) {
     public JobResult {
         codeMap = codeMap == null ? List.of() : List.copyOf(codeMap);
         documents = documents == null ? List.of() : List.copyOf(documents);
+    }
+
+    public JobResult(String jobId, String status, String commitSha, Integer progress,
+                     Boolean deduplicated, JobError error, List<CodeMapNode> codeMap,
+                     List<DocumentDto> documents) {
+        this(jobId, status, commitSha, progress, deduplicated, error, codeMap, documents, null);
+    }
+
+    public JobResult withRawJson(String json) {
+        return new JobResult(jobId, status, commitSha, progress, deduplicated, error, codeMap, documents, json);
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)

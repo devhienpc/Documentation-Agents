@@ -1,5 +1,7 @@
 package com.example.docsportal.ingestion;
 
+import com.example.docsportal.code.CodeSourceService;
+import com.example.docsportal.domain.IngestionRepository;
 import com.example.docsportal.dto.JobResult;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -13,6 +15,7 @@ import org.springframework.core.annotation.Order;
 import org.springframework.core.io.Resource;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 
@@ -26,21 +29,33 @@ public class DevRawResultSeedInitializer implements ApplicationRunner {
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final IngestionService ingestionService;
+    private final IngestionRepository ingestionRepository;
+    private final CodeSourceService codeSourceService;
+    private final TransactionTemplate transactions;
     private final Resource seedResource;
     private final boolean enabled;
+    private final boolean sourceSyncEnabled;
 
     public DevRawResultSeedInitializer(
             JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper,
             IngestionService ingestionService,
+            IngestionRepository ingestionRepository,
+            CodeSourceService codeSourceService,
+            TransactionTemplate transactions,
             @Value("${app.dev-seed.raw-result-location:classpath:seed/todoappcloud_base_raw_result.json}") Resource seedResource,
-            @Value("${app.dev-seed.raw-result-enabled:true}") boolean enabled
+            @Value("${app.dev-seed.raw-result-enabled:true}") boolean enabled,
+            @Value("${app.dev-seed.source-sync-enabled:true}") boolean sourceSyncEnabled
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.ingestionService = ingestionService;
+        this.ingestionRepository = ingestionRepository;
+        this.codeSourceService = codeSourceService;
+        this.transactions = transactions;
         this.seedResource = seedResource;
         this.enabled = enabled;
+        this.sourceSyncEnabled = sourceSyncEnabled;
     }
 
     @Override
@@ -76,22 +91,49 @@ public class DevRawResultSeedInitializer implements ApplicationRunner {
                 root.path("commit_sha").asText(null),
                 "58629bb3d8713716511c1c59263c3f8c86816474"
         );
-        String status = firstNonBlank(root.path("status").asText(null), "done");
+        String reportedStatus = firstNonBlank(root.path("status").asText(null), "done");
+        String status = "completed".equalsIgnoreCase(reportedStatus) || "done".equalsIgnoreCase(reportedStatus)
+                ? "done" : reportedStatus;
+        JobResult jobResult = "done".equals(status) ? objectMapper.treeToValue(root, JobResult.class) : null;
 
-        Long projectId = findOrInsertProject(repoUrl, projectName, branch, commitSha);
+        // Commit the bundled result first so the demo data remains available if Git is offline.
+        Long projectId = transactions.execute(tx -> seedSnapshot(jobId, repoUrl, projectName,
+                branch, commitSha, status, rawJson, jobResult));
+
+        if (sourceSyncEnabled && projectId != null && jobResult != null) {
+            syncSourceIfMissing(projectId, commitSha);
+        }
+    }
+
+    private Long seedSnapshot(String jobId, String repoUrl, String projectName, String branch,
+                              String commitSha, String status, String rawJson, JobResult jobResult) {
+
+        var existingSeed = jdbcTemplate.queryForList("""
+                SELECT project_id FROM analysis_jobs
+                WHERE job_id = ? AND commit_sha = ? AND raw_result IS NOT NULL
+                ORDER BY id LIMIT 1
+                """, Long.class, jobId, commitSha);
+        Long projectId = existingSeed.isEmpty() ? findOrInsertProject(repoUrl, projectName, branch, commitSha)
+                : existingSeed.getFirst();
 
         jdbcTemplate.update(
                 """
-                INSERT INTO analysis_jobs (project_id, job_id, commit_sha, status, raw_result)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO analysis_jobs (project_id, job_id, commit_sha, status, raw_result, job_kind)
+                VALUES (?, ?, ?, ?, ?, 'full')
                 ON DUPLICATE KEY UPDATE
                     raw_result = COALESCE(analysis_jobs.raw_result, VALUES(raw_result)),
-                    status = VALUES(status)
+                    job_kind = 'full'
                 """,
                 projectId, jobId, commitSha, status, rawJson
         );
 
         if ("done".equalsIgnoreCase(status)) {
+            String currentCommit = jdbcTemplate.queryForObject(
+                    "SELECT latest_commit_sha FROM projects WHERE id = ?", String.class, projectId);
+            if (currentCommit != null && !currentCommit.equalsIgnoreCase(commitSha)) {
+                // The base source can still be cached without replacing the active revision.
+                return projectId;
+            }
             jdbcTemplate.update(
                     """
                     UPDATE projects
@@ -102,8 +144,9 @@ public class DevRawResultSeedInitializer implements ApplicationRunner {
                         last_analyzed_at = COALESCE(last_analyzed_at, CURRENT_TIMESTAMP),
                         status = 'ready'
                     WHERE id = ?
+                      AND (latest_commit_sha IS NULL OR latest_commit_sha = ?)
                     """,
-                    branch, commitSha, commitSha, jobId, projectId
+                    branch, commitSha, commitSha, jobId, projectId, commitSha
             );
 
             // Nếu project chưa có documents/nodes/calls thì tự chạy ingest từ raw_result
@@ -113,13 +156,35 @@ public class DevRawResultSeedInitializer implements ApplicationRunner {
                     projectId
             );
             if (docCount == null || docCount == 0) {
-                JobResult jobResult = objectMapper.treeToValue(root, JobResult.class);
-                IngestionService.IngestionStats stats = ingestionService.ingestWithStats(repoUrl, projectName, jobResult);
+                IngestionService.IngestionStats stats = ingestionService.ingestWithStats(projectId, jobResult);
                 log.info("Đã ingest từ seed cho projectId={} ({}): {}", projectId, branch, stats);
             }
         }
 
         log.info("Đã seed raw_result cho jobId={} (branch={}, commit={})", jobId, branch, commitSha);
+        return projectId;
+    }
+
+    private void syncSourceIfMissing(Long projectId, String commitSha) {
+        try {
+            transactions.executeWithoutResult(tx -> {
+                String repoUrl = jdbcTemplate.queryForObject(
+                        "SELECT repo_url FROM projects WHERE id = ? FOR UPDATE", String.class, projectId);
+                if (ingestionRepository.countSourceFiles(projectId, commitSha) > 0) {
+                    return;
+                }
+
+                var stats = codeSourceService.syncRepository(projectId, repoUrl, commitSha);
+                if (stats.failedFiles() > 0) {
+                    throw new IllegalStateException("Could not synchronize all readable seed source files");
+                }
+                log.info("Dev seed source synchronized projectId={} commit={} saved={}",
+                        projectId, commitSha, stats.savedFiles());
+            });
+        } catch (RuntimeException ex) {
+            log.warn("Dev seed source sync failed for projectId={} commit={} ({}). Will retry on next startup.",
+                    projectId, commitSha, ex.getClass().getSimpleName());
+        }
     }
 
     private Long findOrInsertProject(String repoUrl, String name, String branch, String commitSha) {

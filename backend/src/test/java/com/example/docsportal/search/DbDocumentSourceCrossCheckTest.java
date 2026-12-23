@@ -189,12 +189,16 @@ class DbDocumentSourceCrossCheckTest {
                 CREATE TABLE analysis_jobs (
                     id BIGINT AUTO_INCREMENT PRIMARY KEY,
                     project_id BIGINT NOT NULL,
-                    job_id VARCHAR(128) NOT NULL UNIQUE,
+                    job_id VARCHAR(128) NOT NULL,
+                    job_kind VARCHAR(16) NOT NULL DEFAULT 'legacy',
                     commit_sha VARCHAR(64),
                     status VARCHAR(32) NOT NULL DEFAULT 'processing',
                     error_message TEXT NULL,
+                    error_code VARCHAR(64) NULL,
+                    raw_result LONGTEXT NULL,
                     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE (project_id, job_id)
                 )
                 """);
         jdbc.execute("""

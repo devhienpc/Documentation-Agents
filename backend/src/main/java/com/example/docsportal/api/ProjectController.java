@@ -40,8 +40,12 @@ public class ProjectController {
 
     public record AnalyzeUrlRequest(
             @JsonProperty("repo_url") String repoUrl,
-            @JsonProperty("branch") String branch
+            @JsonProperty("branch") String branch,
+            @JsonProperty("commit_sha") String commitSha
     ) {
+        public AnalyzeUrlRequest(String repoUrl, String branch) {
+            this(repoUrl, branch, null);
+        }
     }
     public record DriftCheckRequest(
             @JsonProperty("owner")
@@ -76,20 +80,60 @@ public class ProjectController {
         String repoUrl = request.repoUrl().trim();
         String branch = (request.branch() != null && !request.branch().isBlank()) ? request.branch().trim() : "main";
         String projectName = extractProjectName(repoUrl);
+        String commitSha = request.commitSha() == null || request.commitSha().isBlank()
+                ? null : request.commitSha().trim();
+        if (commitSha != null && !commitSha.matches("[a-fA-F0-9]{40}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "commit_sha must be a 40-character SHA");
+        }
 
         AnalysisJobService.IngestOutcome outcome = analysisJobService.runAndIngestFull(
                 repoUrl,
                 projectName,
                 branch,
-                null
+                commitSha
         );
+        return analysisResponse(outcome);
+    }
+
+    @GetMapping("/{projectId}/analysis-jobs/{jobId}")
+    public Map<String, Object> getAnalysisJob(@PathVariable long projectId, @PathVariable String jobId) {
+        var job = analysisJobService.findStoredJob(projectId, jobId);
+        Map<String, Object> response = new LinkedHashMap<>();
+        response.put("project_id", projectId);
+        response.put("job_id", jobId);
+        response.put("commit_sha", job.commitSha());
+        response.put("status", job.status());
+        response.put("snapshot_available", job.rawResult() != null && !job.rawResult().isBlank());
+        if ("failed".equalsIgnoreCase(job.status())) {
+            response.put("error", new JobResult.JobError(job.errorCode(), job.errorMessage()));
+        }
+        if ("done".equalsIgnoreCase(job.status()) && job.rawResult() != null) {
+            JobResult result = analysisJobService.readStoredResult(job);
+            response.put("progress", result.progress());
+            response.put("deduplicated", result.deduplicated());
+            response.put("code_map", result.codeMap());
+            response.put("documents", result.documents());
+        }
+        return response;
+    }
+
+    @PostMapping("/{projectId}/analysis-jobs/{jobId}/reload")
+    public Map<String, Object> reloadAnalysis(@PathVariable long projectId, @PathVariable String jobId) {
+        return analysisResponse(analysisJobService.reloadStoredJob(projectId, jobId));
+    }
+
+    private Map<String, Object> analysisResponse(AnalysisJobService.IngestOutcome outcome) {
         JobResult r = outcome.result();
 
         Map<String, Object> response = new LinkedHashMap<>();
         response.put("project_id", outcome.projectId());
         response.put("job_id", r.jobId());
-        response.put("status", r.status());
+        response.put("status", "done");
         response.put("commit_sha", r.commitSha());
+        response.put("progress", r.progress());
+        response.put("deduplicated", r.deduplicated());
+        response.put("ingestion_stats", outcome.ingestionStats());
+        response.put("source_stats", outcome.sourceStats());
         response.put("affected_doc_ids", outcome.affectedDocIds());
         response.put("code_map", r.codeMap());
         response.put("documents", r.documents());

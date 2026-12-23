@@ -1,6 +1,9 @@
 
 package com.example.docsportal.api;
 
+import com.example.docsportal.client.Group21ConfigException;
+import com.example.docsportal.client.Group21JobFailedException;
+import com.example.docsportal.client.Group21RequestException;
 import com.example.docsportal.drift.DriftAlertService;
 import com.example.docsportal.drift.DriftRefreshService;
 import com.example.docsportal.dto.DriftAlertDto;
@@ -10,6 +13,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.TimeoutException;
 
 @RestController
 @RequestMapping({
@@ -50,7 +54,7 @@ public class DriftAlertController {
     public ResponseEntity<?> updateAlert(
             @PathVariable Long projectId,
             @PathVariable Long alertId
-    ) {
+    ) throws TimeoutException {
         try {
 
             return ResponseEntity.ok(
@@ -58,6 +62,9 @@ public class DriftAlertController {
                             projectId, alertId
                     )
             );
+
+        } catch (Group21ConfigException | Group21JobFailedException | Group21RequestException | TimeoutException ex) {
+            throw ex;
 
         } catch (IllegalArgumentException ex) {
 

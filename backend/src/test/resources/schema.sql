@@ -109,7 +109,8 @@ CREATE TABLE IF NOT EXISTS chat_messages (
 CREATE TABLE IF NOT EXISTS analysis_jobs (
     id BIGINT AUTO_INCREMENT PRIMARY KEY,
     project_id BIGINT NOT NULL,
-    job_id VARCHAR(128) NOT NULL UNIQUE,
+    job_id VARCHAR(128) NOT NULL,
+    job_kind VARCHAR(16) NOT NULL DEFAULT 'legacy',
     commit_sha VARCHAR(64),
     status VARCHAR(32) NOT NULL DEFAULT 'processing',
     error_message TEXT NULL,
@@ -117,7 +118,8 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
     raw_result LONGTEXT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_analysis_jobs_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+    CONSTRAINT fk_analysis_jobs_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+    UNIQUE (project_id, job_id)
 );
 
 CREATE TABLE IF NOT EXISTS source_files (

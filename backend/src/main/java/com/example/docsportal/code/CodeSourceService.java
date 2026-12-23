@@ -7,9 +7,7 @@ import com.example.docsportal.domain.SourceFileRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 
-import java.io.BufferedReader;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -64,7 +62,10 @@ public class CodeSourceService {
     }
 
 
-    public void syncRepository(
+    public record SourceSyncStats(int totalFiles, int savedFiles, int ignoredFiles,
+                                  int largeFiles, int binaryFiles, int failedFiles) {}
+
+    public SourceSyncStats syncRepository(
             Long projectId,
             String repoUrl,
             String commitSha
@@ -112,7 +113,7 @@ public class CodeSourceService {
             ));
 
             if (projectId != null) {
-                saveDirectoryToDb(
+                SourceSyncStats stats = saveDirectoryToDb(
                         projectId,
                         commitSha,
                         tempCloneDir
@@ -128,7 +129,9 @@ public class CodeSourceService {
                         projectId,
                         elapsedMs
                 );
+                return stats;
             }
+            return new SourceSyncStats(0, 0, 0, 0, 0, 0);
 
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
@@ -154,7 +157,7 @@ public class CodeSourceService {
 
 
 
-    private void saveDirectoryToDb(
+    SourceSyncStats saveDirectoryToDb(
             Long projectId,
             String commitSha,
             Path rootDir
@@ -180,7 +183,11 @@ public class CodeSourceService {
                 totalFilesSeen++;
 
                 if (SourceFileProcessor.isSkippedPath(rootDir, file)) {
-                    ignoredSkipped++;
+                    if (SourceFileProcessor.hasBinaryExtension(file)) {
+                        binarySkipped++;
+                    } else {
+                        ignoredSkipped++;
+                    }
                     log.debug("Bỏ qua file theo bộ lọc: {}", file);
                     continue;
                 }
@@ -242,6 +249,7 @@ public class CodeSourceService {
                 binarySkipped,
                 failedCount
         );
+        return new SourceSyncStats(totalFilesSeen, savedCount, ignoredSkipped, largeSkipped, binarySkipped, failedCount);
     }
 
     private Path resolveSampleRepoDir() {
@@ -301,28 +309,33 @@ public class CodeSourceService {
     }
 
     private void runCommand(List<String> command) throws IOException, InterruptedException {
-        ProcessBuilder pb = new ProcessBuilder(command);
-        pb.redirectErrorStream(true);
-        Process process = pb.start();
+        Path output = Files.createTempFile(cacheBaseDir, "git-", ".log");
+        Process process = null;
+        try {
+            ProcessBuilder pb = new ProcessBuilder(command);
+            pb.environment().put("GIT_TERMINAL_PROMPT", "0");
+            pb.redirectErrorStream(true);
+            pb.redirectOutput(output.toFile());
+            process = pb.start();
 
-        StringBuilder output = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                output.append(line).append('\n');
+            // Redirect output so waiting for Git actually enforces the timeout.
+            if (!process.waitFor(GIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                throw new IOException("Git command timed out: " + command.get(1));
             }
-        }
-
-        if (!process.waitFor(GIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
-            process.destroyForcibly();
-            throw new IOException("Lệnh git quá thời gian cho phép: " + String.join(" ", command));
-        }
-
-        if (process.exitValue() != 0) {
-            throw new IOException(
-                    "Lệnh git thất bại (" + process.exitValue() + "): " + String.join(" ", command) + "\n" + output
-            );
+            if (process.exitValue() != 0) {
+                throw new IOException("Git command failed (" + process.exitValue() + "): "
+                        + String.join(" ", command) + "\n" + Files.readString(output, StandardCharsets.UTF_8));
+            }
+        } finally {
+            if (process != null && process.isAlive()) {
+                process.descendants().forEach(ProcessHandle::destroyForcibly);
+                process.destroyForcibly();
+            }
+            try {
+                Files.deleteIfExists(output);
+            } catch (IOException ex) {
+                log.debug("Unable to remove temporary Git output file", ex);
+            }
         }
     }
 }

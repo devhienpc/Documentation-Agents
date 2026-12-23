@@ -51,14 +51,17 @@ public class IngestionService {
 
     @Transactional
     public IngestionStats ingestWithStats(String repoUrl, String projectName, JobResult result) {
+        Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName);
+        return ingestWithStats(projectId, result);
+    }
+
+    @Transactional
+    public IngestionStats ingestWithStats(Long projectId, JobResult result) {
         if (result == null) {
             throw new IllegalArgumentException("JobResult không được null");
         }
 
-        Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName);
-
-        String jobStatus = (result.status() != null && !result.status().isBlank()) ? result.status() : "done";
-        ingestionRepository.upsertAnalysisJob(projectId, result.jobId(), result.commitSha(), jobStatus);
+        ingestionRepository.upsertAnalysisJob(projectId, result.jobId(), result.commitSha(), "done");
         ingestionRepository.updateProjectAfterIngest(projectId, result.commitSha(), result.jobId());
 
         List<CodeMapNode> nodes = result.codeMap() != null ? result.codeMap() : List.of();

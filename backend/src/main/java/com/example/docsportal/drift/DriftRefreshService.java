@@ -229,7 +229,7 @@ public class DriftRefreshService {
             for (String docId : context.docIds()) {
                 ingestionService.updateDocument(projectId, baseSha, headSha, docId, result);
             }
-            repository.markJobDone(job, mapper.writeValueAsString(result));
+            repository.markJobDone(job, result.rawJson() == null ? mapper.writeValueAsString(result) : result.rawJson());
         } catch (Exception ex) {
             throw new IllegalStateException("Cannot persist drift update", ex);
         }

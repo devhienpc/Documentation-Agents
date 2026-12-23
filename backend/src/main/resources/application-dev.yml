@@ -1,6 +1,7 @@
 app:
   dev-seed:
     enabled: true
+    source-sync-enabled: ${DEV_SEED_SOURCE_SYNC_ENABLED:true}
     users:
       - username: dev_viewer
         email: dev_viewer@local.test

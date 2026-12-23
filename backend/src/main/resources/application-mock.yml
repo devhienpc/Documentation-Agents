@@ -8,3 +8,4 @@ group21:
   api-key: mock-api-key-example
   poll-interval-ms: 4000
   poll-timeout-ms: 15000
+  request-timeout-ms: 10000

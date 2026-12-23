@@ -40,13 +40,14 @@ public class DriftUpdateRepository {
     public void startJob(UpdateJob job, List<Long> alertIds) {
         int retried = jdbc.update("""
                 UPDATE analysis_jobs
-                SET status = 'processing', error_code = NULL, error_message = NULL, raw_result = NULL
+                SET status = 'processing', job_kind = 'drift', error_code = NULL, error_message = NULL, raw_result = NULL
                 WHERE project_id = ? AND job_id = ? AND commit_sha = ? AND status = 'failed'
+                  AND job_kind IN ('drift', 'legacy')
                 """, job.projectId(), job.jobId(), job.commitSha());
         if (retried == 0) {
             jdbc.update("""
-                    INSERT INTO analysis_jobs (project_id, job_id, commit_sha, status)
-                    VALUES (?, ?, ?, 'processing')
+                    INSERT INTO analysis_jobs (project_id, job_id, commit_sha, status, job_kind)
+                    VALUES (?, ?, ?, 'processing', 'drift')
                     """, job.projectId(), job.jobId(), job.commitSha());
         }
         for (Long alertId : alertIds) {

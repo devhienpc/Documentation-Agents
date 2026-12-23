@@ -135,8 +135,8 @@ class SourceFileProcessorTest {
         assertEquals(4, result.totalFilesSeen());
         assertEquals(1, result.parsedFiles().size());
         assertEquals(1, result.skippedLargeCount());
-        assertEquals(1, result.skippedBinaryCount());
-        assertEquals(1, result.skippedIgnoredCount());
+        assertEquals(2, result.skippedBinaryCount());
+        assertEquals(0, result.skippedIgnoredCount());
         assertEquals(0, result.failedCount());
 
         System.out.println("PASS: Repository processing");

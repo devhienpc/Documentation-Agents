@@ -2,6 +2,8 @@ package com.example.docsportal.security;
 
 import com.example.docsportal.ai.ChatAgentService;
 import com.example.docsportal.client.Group21Client;
+import com.example.docsportal.client.Group21ConfigException;
+import com.example.docsportal.client.Group21JobFailedException;
 import com.example.docsportal.domain.UserRepository;
 import com.example.docsportal.domain.UserRole;
 import com.example.docsportal.dto.JobResult;
@@ -18,6 +20,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -26,6 +29,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
 import java.util.Locale;
@@ -34,6 +38,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -106,6 +111,8 @@ class AuthorizationIntegrationTest {
                 100, false, null, List.of(), List.of());
         when(analysisJobService.runAndIngestFull(REPO_URL, "authorization", "main", null))
                 .thenReturn(new AnalysisJobService.IngestOutcome(PROJECT_ID, result, List.of()));
+        when(analysisJobService.reloadStoredJob(PROJECT_ID, "missing-job"))
+                .thenThrow(new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     // Không có token, kể cả giả mạo header role, phải trả 401.
@@ -165,6 +172,23 @@ class AuthorizationIntegrationTest {
                     .andExpect(status().isForbidden());
             assertEquals(role, users.findById(user.id()).orElseThrow().role());
         }
+
+        if (role == UserRole.VIEWER) {
+            mvc.perform(authenticated(post("/api/projects/1/drift/classify"), token))
+                    .andExpect(status().isForbidden());
+            mvc.perform(authenticated(post("/api/projects/1/drift-alerts/1/update"), token))
+                    .andExpect(status().isForbidden());
+            mvc.perform(authenticated(post("/api/v1/projects/1/drift-alerts/1/update"), token))
+                    .andExpect(status().isForbidden());
+            mvc.perform(authenticated(post("/api/projects/1/analysis-jobs/job-1/reload"), token))
+                    .andExpect(status().isForbidden());
+        } else {
+            // Invalid input reaches the controller, proving the request passed the role guard.
+            mvc.perform(authenticated(post("/api/projects/1/drift/classify"), token))
+                    .andExpect(status().isBadRequest());
+            mvc.perform(authenticated(post("/api/projects/1/analysis-jobs/missing-job/reload"), token))
+                    .andExpect(status().isNotFound());
+        }
     }
 
     // Token hết hạn của mọi vai trò phải trả 401.
@@ -221,6 +245,21 @@ class AuthorizationIntegrationTest {
         assertEquals("VIEWER", jwtService.parseAndValidate(viewerToken).get("role", String.class));
         verify(chatAgentService).ask(PROJECT_ID, null, COMMIT_SHA, QUESTION, null);
         verify(analysisJobService).runAndIngestFull(REPO_URL, "authorization", "main", null);
+    }
+
+    @Test
+    void analysisErrorsAreReturnedToTheAuthenticatedFrontend() throws Exception {
+        String token = login(createUser(UserRole.DEV));
+        doThrow(new Group21JobFailedException("job-1", "REPO_NOT_FOUND", "Repository not found"))
+                .doThrow(new Group21ConfigException("Group 2.1 authentication failed. Check GROUP21_API_KEY"))
+                .when(analysisJobService).runAndIngestFull(REPO_URL, "authorization", "main", null);
+
+        analyze(token).andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.code").value("REPO_NOT_FOUND"))
+                .andExpect(jsonPath("$.message").value("Repository not found"))
+                .andExpect(jsonPath("$.job_id").value("job-1"));
+        analyze(token).andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("GROUP21_CONFIG"));
     }
 
     // Token DEV/ADMIN đang hợp lệ phải mất quyền ngay khi bị hạ xuống VIEWER.

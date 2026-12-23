@@ -4,6 +4,9 @@ import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+import java.util.Optional;
+
 // Lớp truy cập dữ liệu SQL bằng JdbcTemplate cho luồng project và ingestion.
 @Repository
 public class IngestionRepository {
@@ -78,14 +81,68 @@ public class IngestionRepository {
     // Thêm mới hoặc cập nhật thông tin job phân tích.
     public void upsertAnalysisJob(Long projectId, String jobId, String commitSha, String status) {
         String sql = """
-                INSERT INTO analysis_jobs (project_id, job_id, commit_sha, status)
-                VALUES (?, ?, ?, ?)
+                INSERT INTO analysis_jobs (project_id, job_id, commit_sha, status, job_kind)
+                VALUES (?, ?, ?, ?, 'full')
                 ON DUPLICATE KEY UPDATE
-                    commit_sha = VALUES(commit_sha),
+                    commit_sha = COALESCE(VALUES(commit_sha), commit_sha),
                     status = VALUES(status),
+                    job_kind = 'full',
+                    error_code = NULL,
+                    error_message = NULL,
                     updated_at = CURRENT_TIMESTAMP
                 """;
         jdbcTemplate.update(sql, projectId, jobId, commitSha, status);
+    }
+
+    public void saveAnalysisResult(Long projectId, String jobId, String commitSha, String rawResult) {
+        jdbcTemplate.update("""
+                INSERT INTO analysis_jobs (project_id, job_id, commit_sha, status, job_kind, raw_result)
+                VALUES (?, ?, ?, 'processing', 'full', ?)
+                ON DUPLICATE KEY UPDATE
+                    commit_sha = VALUES(commit_sha), status = 'processing', job_kind = 'full',
+                    raw_result = VALUES(raw_result), error_code = NULL, error_message = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                """, projectId, jobId, commitSha, rawResult);
+    }
+
+    public void recordFailedAnalysisJob(Long projectId, String jobId, String commitSha,
+                                        String errorCode, String errorMessage) {
+        String code = errorCode != null && errorCode.length() > 64 ? errorCode.substring(0, 64) : errorCode;
+        jdbcTemplate.update("""
+                INSERT INTO analysis_jobs (project_id, job_id, commit_sha, status, job_kind, error_code, error_message)
+                VALUES (?, ?, ?, 'failed', 'full', ?, ?)
+                ON DUPLICATE KEY UPDATE
+                    commit_sha = COALESCE(VALUES(commit_sha), commit_sha), status = 'failed', job_kind = 'full',
+                    error_code = VALUES(error_code), error_message = VALUES(error_message), updated_at = CURRENT_TIMESTAMP
+                """, projectId, jobId, commitSha, code, errorMessage);
+    }
+
+    public record StoredJob(Long projectId, String jobId, String commitSha, String kind,
+                            String status, String errorCode, String errorMessage, String rawResult) {}
+
+    public Optional<StoredJob> findStoredJob(Long projectId, String jobId) {
+        return jdbcTemplate.query("""
+                SELECT project_id, job_id, commit_sha, job_kind, status, error_code, error_message, raw_result
+                FROM analysis_jobs WHERE project_id = ? AND job_id = ?
+                """, (rs, rowNum) -> new StoredJob(rs.getLong("project_id"), rs.getString("job_id"),
+                rs.getString("commit_sha"), rs.getString("job_kind"), rs.getString("status"),
+                rs.getString("error_code"), rs.getString("error_message"), rs.getString("raw_result")),
+                projectId, jobId).stream().findFirst();
+    }
+
+    public List<String> findDocumentIds(Long projectId) {
+        return jdbcTemplate.queryForList("SELECT doc_id FROM documents WHERE project_id = ?", String.class, projectId);
+    }
+
+    public List<String> findNodeIds(Long projectId) {
+        return jdbcTemplate.queryForList("SELECT node_id FROM code_map_nodes WHERE project_id = ?", String.class, projectId);
+    }
+
+    public int countSourceFiles(Long projectId, String commitSha) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM source_files WHERE project_id = ? AND commit_sha = ?",
+                Integer.class, projectId, commitSha);
+        return count == null ? 0 : count;
     }
 
     // Cập nhật commit mới nhất, job mới nhất, thời điểm phân tích và trạng thái ready cho project.
