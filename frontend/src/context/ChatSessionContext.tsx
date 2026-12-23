@@ -26,6 +26,7 @@ interface StoredChatState {
   hasUserSelectedProject?: boolean;
   messagesByProject?: Record<string, ChatMessageItem[]>;
   draftByProject?: Record<string, string>;
+  scrollTopByProject?: Record<string, number>;
   sessionId?: string;
 }
 
@@ -69,6 +70,8 @@ export interface ChatSessionContextValue {
   messages: ChatMessageItem[];
   draft: string;
   setDraft: (text: string) => void;
+  scrollTop: number;
+  setScrollTop: (top: number) => void;
   isLoading: boolean;
   chatError: string | null;
   dismissError: () => void;
@@ -102,6 +105,9 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   const [draftByProject, setDraftByProject] = useState<Record<string, string>>(
     initialStored?.draftByProject ?? {}
   );
+  const [scrollTopByProject, setScrollTopByProject] = useState<Record<string, number>>(
+    initialStored?.scrollTopByProject ?? {}
+  );
   const [loadingByProject, setLoadingByProject] = useState<Record<string, boolean>>({});
   const [errorByProject, setErrorByProject] = useState<Record<string, string | null>>({});
   const [lastQuestionByProject, setLastQuestionByProject] = useState<Record<string, string | null>>(
@@ -127,9 +133,10 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
       hasUserSelectedProject,
       messagesByProject,
       draftByProject,
+      scrollTopByProject,
       sessionId,
     });
-  }, [projectId, hasUserSelectedProject, messagesByProject, draftByProject, sessionId]);
+  }, [projectId, hasUserSelectedProject, messagesByProject, draftByProject, scrollTopByProject, sessionId]);
 
   const loadProjectsList = useCallback(
     (signal?: AbortSignal) => {
@@ -189,6 +196,15 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   const setDraft = useCallback(
     (text: string) => {
       setDraftByProject((prev) => ({ ...prev, [projectId]: text }));
+    },
+    [projectId]
+  );
+
+  const setScrollTop = useCallback(
+    (top: number) => {
+      setScrollTopByProject((prev) =>
+        prev[projectId] === top ? prev : { ...prev, [projectId]: top }
+      );
     },
     [projectId]
   );
@@ -304,6 +320,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
 
   const messages = messagesByProject[projectId] ?? [];
   const draft = draftByProject[projectId] ?? '';
+  const scrollTop = scrollTopByProject[projectId] ?? 0;
   const isLoading = Boolean(loadingByProject[projectId]);
   const chatError = errorByProject[projectId] ?? null;
   const canRetry = Boolean(lastQuestionByProject[projectId]);
@@ -316,6 +333,8 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
       messages,
       draft,
       setDraft,
+      scrollTop,
+      setScrollTop,
       isLoading,
       chatError,
       dismissError,
@@ -332,6 +351,8 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
       messages,
       draft,
       setDraft,
+      scrollTop,
+      setScrollTop,
       isLoading,
       chatError,
       dismissError,

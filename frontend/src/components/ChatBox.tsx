@@ -34,6 +34,12 @@ export interface ChatBoxProps {
   draftValue?: string;
   /** Callback cập nhật nội dung ô nhập (tùy chọn) */
   onDraftChange?: (draft: string) => void;
+  /** Vị trí cuộn đã lưu của khung tin nhắn để khôi phục khi quay lại */
+  initialScrollTop?: number;
+  /** Callback lưu vị trí cuộn của khung tin nhắn */
+  onScrollPositionChange?: (scrollTop: number) => void;
+  /** Callback quay lại trang trước (tùy chọn) */
+  onBack?: () => void;
   /** Trạng thái đang chờ phản hồi */
   isLoading?: boolean;
   /** Thông báo lỗi thân thiện nếu gọi API thất bại */
@@ -173,6 +179,9 @@ export default function ChatBox({
   messages,
   draftValue,
   onDraftChange,
+  initialScrollTop = 0,
+  onScrollPositionChange,
+  onBack,
   isLoading = false,
   error = null,
   onDismissError,
@@ -187,7 +196,13 @@ export default function ChatBox({
   const setDraft = onDraftChange ?? setLocalDraft;
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const prevStateRef = useRef<{ projectId: string; count: number; isLoading: boolean }>({
+    projectId,
+    count: messages.length,
+    isLoading,
+  });
 
   useEffect(() => {
     if (!isLoading) {
@@ -201,12 +216,34 @@ export default function ChatBox({
     return () => window.clearInterval(timer);
   }, [isLoading]);
 
+  // Khôi phục vị trí cuộn đã lưu khi mở lại trang Chat hoặc đổi dự án
   useEffect(() => {
-    const el = messagesEndRef.current;
-    if (el && typeof el.scrollIntoView === 'function') {
-      el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    const container = messagesContainerRef.current;
+    if (!container) {
+      return;
     }
-  }, [messages.length, isLoading]);
+    const rafId = window.requestAnimationFrame(() => {
+      container.scrollTop = initialScrollTop;
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Chỉ tự cuộn xuống cuối khi có tin nhắn mới được thêm hoặc vừa chuyển sang trạng thái chờ
+  useEffect(() => {
+    const prev = prevStateRef.current;
+    const isSameProject = prev.projectId === projectId;
+    const hasNewMessage = isSameProject && messages.length > prev.count;
+    const startedLoading = isSameProject && !prev.isLoading && isLoading;
+
+    prevStateRef.current = { projectId, count: messages.length, isLoading };
+
+    if (hasNewMessage || startedLoading) {
+      const el = messagesEndRef.current;
+      if (el && typeof el.scrollIntoView === 'function') {
+        el.scrollIntoView({ behavior: 'smooth', block: 'end' });
+      }
+    }
+  }, [projectId, messages.length, isLoading]);
 
   const submitDraft = () => {
     const trimmed = draft.trim();
@@ -236,13 +273,26 @@ export default function ChatBox({
     <section className="chat-box" aria-label="Khung hỏi đáp mã nguồn">
       <header className="chat-box__header">
         <div>
-          <h2
-            className="chat-box__title"
-            style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
-          >
-            <BearHeadLogo />
-            <span>Bear AI</span>
-          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            {onBack && (
+              <button
+                type="button"
+                className="chat-back-btn"
+                onClick={onBack}
+                title="Quay lại trang trước (giữ nguyên hội thoại)"
+                aria-label="Quay lại trang trước"
+              >
+                ← Quay lại
+              </button>
+            )}
+            <h2
+              className="chat-box__title"
+              style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}
+            >
+              <BearHeadLogo />
+              <span>Bear AI</span>
+            </h2>
+          </div>
           <div className="chat-box__subtitle">
             {projects.length > 0 && onProjectChange ? (
               <label className="chat-box__project-picker">
@@ -299,7 +349,13 @@ export default function ChatBox({
         </div>
       </header>
 
-      <div className="chat-box__messages" role="log" aria-live="polite">
+      <div
+        ref={messagesContainerRef}
+        className="chat-box__messages"
+        role="log"
+        aria-live="polite"
+        onScroll={(e) => onScrollPositionChange?.(e.currentTarget.scrollTop)}
+      >
         {messages.length === 0 ? (
           <div className="chat-box__empty">
             Chưa có tin nhắn nào. Hãy nhập câu hỏi về mã nguồn hoặc chọn một gợi ý bên dưới.
@@ -332,33 +388,29 @@ export default function ChatBox({
                   }`}
                 >
                   {msg.notFound ? (
-                    <div className="chat-not-found" role="status">
-                      <div className="chat-not-found__head">
-                        <span className="chat-not-found__icon" aria-hidden="true">
-                          <svg
-                            width="16"
-                            height="16"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                          >
-                            <circle cx="11" cy="11" r="8" />
-                            <line x1="21" y1="21" x2="16.65" y2="16.65" />
-                            <line x1="8" y1="11" x2="14" y2="11" />
-                          </svg>
-                        </span>
-                        <div className="chat-not-found__badge">Không tìm thấy thông tin</div>
+                    <div className="chat-not-found chat-not-found--compact" role="status">
+                      <span className="chat-not-found__icon" aria-hidden="true">
+                        <svg
+                          width="15"
+                          height="15"
+                          viewBox="0 0 24 24"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                        >
+                          <circle cx="11" cy="11" r="8" />
+                          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+                          <line x1="8" y1="11" x2="14" y2="11" />
+                        </svg>
+                      </span>
+                      <div className="chat-not-found__body">
+                        <span className="chat-not-found__message">{NOT_FOUND_CHAT_MESSAGE}</span>
+                        {msg.content && msg.content.trim() !== NOT_FOUND_CHAT_MESSAGE && (
+                          <span className="chat-not-found__detail">{msg.content}</span>
+                        )}
                       </div>
-                      <p className="chat-not-found__message">{NOT_FOUND_CHAT_MESSAGE}</p>
-                      {msg.content && msg.content.trim() !== NOT_FOUND_CHAT_MESSAGE && (
-                        <p className="chat-not-found__detail">{msg.content}</p>
-                      )}
-                      <p className="chat-not-found__hint">
-                        Gợi ý: Hãy thử hỏi theo tên hàm, đường dẫn file cụ thể, hoặc chọn một câu hỏi gợi ý bên dưới.
-                      </p>
                     </div>
                   ) : msg.role === 'assistant' ? (
                     <MessageTextWithCitations

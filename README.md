@@ -66,6 +66,19 @@ Chạy ứng dụng ở thư mục backend với profile `dev` để tự khởi
 - **Windows (PowerShell / CMD):**
   ```powershell
   .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=dev"
+  ```
+
+#### Tài khoản đăng nhập
+
+- **Tài khoản mới đã tạo trên hệ thống:**
+  - **Username:** `docs_admin`
+  - **Email:** `docs_admin@local.test`
+  - **Password:** `Docs@1234`
+  - **Vai trò:** `ADMIN`
+- **Tài khoản mẫu khởi tạo tự động khi chạy profile `dev`:**
+  - `dev_viewer` / `Viewer@123` (`VIEWER`)
+  - `dev_user` / `Dev@123` (`DEV`)
+  - `dev_admin` / `Admin@123` (`ADMIN`)
 
 ### 4. Chạy Frontend (React + Vite)
 
