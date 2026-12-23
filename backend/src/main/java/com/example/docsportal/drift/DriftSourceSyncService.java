@@ -47,7 +47,6 @@ public class DriftSourceSyncService {
         }
 
         if (changedFiles == null
-                || changedFiles.isEmpty()
                 || changedFiles.stream().anyMatch(
                 path -> path == null || path.isBlank()
         )) {

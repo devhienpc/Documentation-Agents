@@ -136,18 +136,10 @@ class DriftSourceSnapshotIntegrationTest {
     }
 
     @Test
-    void shouldRejectEmptyChangedFiles() {
-
-        assertThrows(
-                IllegalArgumentException.class,
-                () -> sourceService.syncSource(
-                        PROJECT_ID,
-                        "NhuPhuc205",
-                        "TodoAppCloud",
-                        HEAD,
-                        List.of()
-                )
-        );
+    void shouldSyncWithEmptyChangedFiles() {
+        assertTrue(sourceService.syncSource(
+                PROJECT_ID, "NhuPhuc205", "TodoAppCloud", HEAD, List.of()
+        ) > 0);
     }
 
     @Test
