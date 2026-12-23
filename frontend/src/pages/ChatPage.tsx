@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import ChatBox from '../components/ChatBox';
 import CodeViewer from '../components/CodeViewer';
 import { useChatSession } from '../context/ChatSessionContext';
@@ -11,6 +12,7 @@ import { STATIC_CHAT_PROMPTS } from '../data/staticDemoData';
  * khi người dùng chuyển qua lại giữa các tab (Tài liệu, Trang chủ, Drift...).
  */
 export default function ChatPage() {
+  const navigate = useNavigate();
   const {
     projects,
     projectId,
@@ -18,6 +20,8 @@ export default function ChatPage() {
     messages,
     draft,
     setDraft,
+    scrollTop,
+    setScrollTop,
     isLoading,
     chatError,
     dismissError,
@@ -34,6 +38,14 @@ export default function ChatPage() {
     refreshProjects();
   }, [refreshProjects]);
 
+  const handleBack = () => {
+    if (window.history.length > 1) {
+      navigate(-1);
+    } else {
+      navigate(`/docs/${encodeURIComponent(projectId)}`);
+    }
+  };
+
   return (
     <div className="split-workspace">
       <div className="split-workspace__primary">
@@ -44,6 +56,9 @@ export default function ChatPage() {
           messages={messages}
           draftValue={draft}
           onDraftChange={setDraft}
+          initialScrollTop={scrollTop}
+          onScrollPositionChange={setScrollTop}
+          onBack={handleBack}
           isLoading={isLoading}
           error={chatError}
           onDismissError={dismissError}

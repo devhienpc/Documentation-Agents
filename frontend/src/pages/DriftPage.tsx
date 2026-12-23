@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ApiError } from '../api/client';
+import { ApiError, FORBIDDEN_MESSAGE } from '../api/client';
 import {
   fetchDriftAlerts,
   MOCK_DRIFT_ALERTS,
@@ -8,6 +8,7 @@ import {
   type DriftAlertItem,
 } from '../api/driftApi';
 import { fetchLibraryProjects } from '../api/libraryApi';
+import { useOptionalAuth } from '../context/AuthContext';
 import type { LibraryProject } from '../data/mockLibraryData';
 
 type AlertUpdatePhase = 'idle' | 'updating' | 'done' | 'error';
@@ -27,10 +28,13 @@ function formatSeverityLabel(severity: string): string {
 
 /**
  * Trang Cảnh báo tài liệu cũ (/drift - chỉ DEV & ADMIN):
- * Hiển thị danh sách cảnh báo tài liệu bị lệch so với mã nguồn mới,
- * hỗ trợ bấm "Cập nhật" với vòng đời: Đang cập nhật... -> Hoàn tất / Đã cập nhật.
+ * Nối trực tiếp với backend POST /api/projects/{projectId}/drift-alerts/{alertId}/update,
+ * quản lý đầy đủ vòng đời: Đang cập nhật... (spinner/disable) -> Kết quả -> Đóng/ẩn cảnh báo khi xong.
  */
 export default function DriftPage() {
+  const auth = useOptionalAuth();
+  const canUpdateDrift = auth ? auth.hasRole('DEV', 'ADMIN') : true;
+
   const [projects, setProjects] = useState<LibraryProject[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>('1');
   const [statusFilter, setStatusFilter] = useState<string>('OPEN');
@@ -38,8 +42,17 @@ export default function DriftPage() {
   const [usingMock, setUsingMock] = useState<boolean>(false);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [updateSuccessMsg, setUpdateSuccessMsg] = useState<string | null>(null);
   const [updateStateById, setUpdateStateById] = useState<Record<number, AlertUpdatePhase>>({});
   const [updateErrorById, setUpdateErrorById] = useState<Record<number, string>>({});
+  const dismissTimersRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    const timers = dismissTimersRef.current;
+    return () => {
+      timers.forEach((id) => window.clearTimeout(id));
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -62,6 +75,7 @@ export default function DriftPage() {
   const loadAlerts = useCallback(async (projectId: string, filter: string) => {
     setIsLoading(true);
     setLoadError(null);
+    setUpdateSuccessMsg(null);
     try {
       const res = await fetchDriftAlerts(projectId, filter);
       setAlerts(res.alerts);
@@ -87,16 +101,18 @@ export default function DriftPage() {
   const handleLoadDemoAlerts = () => {
     setUsingMock(true);
     setLoadError(null);
+    setUpdateSuccessMsg(null);
     setAlerts(MOCK_DRIFT_ALERTS);
     setUpdateStateById({});
     setUpdateErrorById({});
   };
 
   const handleUpdateAlert = async (alert: DriftAlertItem) => {
-    if (updateStateById[alert.id] === 'updating') {
+    if (!canUpdateDrift || updateStateById[alert.id] === 'updating') {
       return;
     }
 
+    setUpdateSuccessMsg(null);
     setUpdateStateById((prev) => ({ ...prev, [alert.id]: 'updating' }));
     setUpdateErrorById((prev) => {
       const next = { ...prev };
@@ -105,18 +121,31 @@ export default function DriftPage() {
     });
 
     try {
-      await refreshDriftAlert(selectedProjectId, alert.id, usingMock);
+      await refreshDriftAlert(alert.projectId || selectedProjectId, alert.id, usingMock);
       setUpdateStateById((prev) => ({ ...prev, [alert.id]: 'done' }));
       setAlerts((prev) =>
         prev.map((item) =>
           item.id === alert.id ? { ...item, status: 'RESOLVED' } : item
         )
       );
+      setUpdateSuccessMsg(
+        `Đã cập nhật tài liệu "${alert.title}" thành công.`
+      );
+
+      // Khi đang lọc cảnh báo chưa xử lý (OPEN), hiển thị trạng thái Hoàn tất ngắn rồi đóng/ẩn cảnh báo
+      if (statusFilter === 'OPEN') {
+        const timerId = window.setTimeout(() => {
+          setAlerts((prev) => prev.filter((item) => item.id !== alert.id));
+        }, 1200);
+        dismissTimersRef.current.push(timerId);
+      }
     } catch (err) {
       const message =
-        err instanceof ApiError
-          ? err.message
-          : 'Cập nhật tài liệu thất bại. Vui lòng thử lại.';
+        err instanceof ApiError && err.kind === 'forbidden'
+          ? `${FORBIDDEN_MESSAGE} (HTTP 403)`
+          : err instanceof ApiError
+            ? err.message
+            : 'Cập nhật tài liệu thất bại. Vui lòng thử lại.';
       setUpdateStateById((prev) => ({ ...prev, [alert.id]: 'error' }));
       setUpdateErrorById((prev) => ({ ...prev, [alert.id]: message }));
     }
@@ -187,6 +216,20 @@ export default function DriftPage() {
           <div className="status-box status-box--error" role="alert" style={{ marginBottom: 18 }}>
             <strong className="status-box-title">Lỗi tải cảnh báo</strong>
             <p className="status-box-text">{loadError}</p>
+          </div>
+        )}
+
+        {updateSuccessMsg && (
+          <div className="library-feedback library-feedback--success" role="status">
+            <span>{updateSuccessMsg}</span>
+            <button
+              type="button"
+              className="library-feedback-close"
+              onClick={() => setUpdateSuccessMsg(null)}
+              aria-label="Đóng thông báo cập nhật thành công"
+            >
+              Đóng
+            </button>
           </div>
         )}
 
@@ -286,7 +329,7 @@ export default function DriftPage() {
                         <span aria-hidden="true">✓</span>
                         <span>Hoàn tất · Đã cập nhật</span>
                       </div>
-                    ) : (
+                    ) : canUpdateDrift ? (
                       <button
                         type="button"
                         className={`drift-update-btn${isUpdating ? ' is-updating' : ''}`}
@@ -296,9 +339,15 @@ export default function DriftPage() {
                         {isUpdating && (
                           <span className="status-spinner drift-btn-spinner" aria-hidden="true" />
                         )}
-                        <span>{isUpdating ? 'Đang cập nhật...' : 'Cập nhật'}</span>
+                        <span>
+                          {isUpdating
+                            ? 'Đang cập nhật...'
+                            : phase === 'error'
+                              ? 'Thử lại cập nhật'
+                              : 'Cập nhật'}
+                        </span>
                       </button>
-                    )}
+                    ) : null}
 
                     <Link
                       to={`/docs/${encodeURIComponent(String(alert.projectId || selectedProjectId))}`}
