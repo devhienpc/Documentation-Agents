@@ -1,10 +1,26 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { describeError } from '../api/client';
 import { fetchLibraryProjects, findDuplicateLibraryProject } from '../api/libraryApi';
 import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import type { LibraryProject } from '../data/mockLibraryData';
 import { useAnalyzeJob } from '../hooks/useAnalyzeJob';
+
+const STAGE_LABELS: Record<string, string> = {
+  queued: 'Đang chờ trong hàng đợi',
+  cloning: 'Đang tải mã nguồn từ GitHub',
+  parsing: 'Đang phân tích cấu trúc mã nguồn',
+  generating_docs: 'Đang sinh tài liệu AI',
+  generating_overview: 'Đang tổng hợp kiến trúc tổng quan',
+  saving: 'Đang lưu kết quả',
+};
+
+function formatStageLabel(stage?: string): string {
+  if (!stage) {
+    return 'Đang phân tích...';
+  }
+  return STAGE_LABELS[stage] ?? stage;
+}
 
 const BRANCHES = ['main', 'master', 'develop'] as const;
 
@@ -44,6 +60,8 @@ export default function HomePage() {
   const [urlError, setUrlError] = useState<string | null>(null);
   const [isCheckingDuplicate, setIsCheckingDuplicate] = useState<boolean>(false);
   const [duplicateConfirm, setDuplicateConfirm] = useState<PendingDuplicateConfirm | null>(null);
+  const [elapsedTicker, setElapsedTicker] = useState<number>(0);
+  const [retryCountdown, setRetryCountdown] = useState<number | null>(null);
 
   const repoUrl = analyzeCtx ? analyzeCtx.repoUrlInput : localRepoUrl;
   const setRepoUrl = analyzeCtx ? analyzeCtx.setRepoUrlInput : setLocalRepoUrl;
@@ -52,6 +70,31 @@ export default function HomePage() {
 
   const isProcessing = state.phase === 'processing';
   const isBusy = isProcessing || isCheckingDuplicate;
+
+  useEffect(() => {
+    if (!isProcessing) {
+      setElapsedTicker(0);
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setElapsedTicker((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [isProcessing]);
+
+  const errorText = state.phase === 'error' ? describeError(state.error) : null;
+
+  useEffect(() => {
+    if (errorText?.retryAfterSeconds == null) {
+      setRetryCountdown(null);
+      return;
+    }
+    setRetryCountdown(errorText.retryAfterSeconds);
+    const timer = window.setInterval(() => {
+      setRetryCountdown((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [errorText?.retryAfterSeconds]);
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
@@ -123,7 +166,6 @@ export default function HomePage() {
     navigate('/docs', { state: { jobResult: state.result } });
   };
 
-  const errorText = state.phase === 'error' ? describeError(state.error) : null;
   const activeRepoLabel = formatRepoLabel(
     state.repoUrl ?? (repoUrl.trim() || SAMPLE_REPOS[0].url)
   );
@@ -309,22 +351,48 @@ export default function HomePage() {
             <div className="status-box-head">
               <div className="status-title-row">
                 <span className="status-spinner" aria-hidden="true" />
-                <strong className="status-box-title">Đang phân tích mã nguồn từ bước 2.1</strong>
+                <strong className="status-box-title">
+                  {state.progress ? formatStageLabel(state.progress.stage) : 'Đang phân tích...'}
+                </strong>
               </div>
               <button type="button" className="status-link-btn" onClick={cancel}>
                 Hủy
               </button>
             </div>
-            <div className="progress-track" aria-hidden="true">
-              <div className="progress-bar" />
-            </div>
-            <p className="status-box-text">
-              Hệ thống đang đọc cấu trúc và sinh tài liệu cho{' '}
-              <code>{activeRepoLabel}</code> trên nhánh <code>{activeBranch}</code>.
-            </p>
+            {state.progress ? (
+              <>
+                <div className="progress-track" aria-hidden="true">
+                  <div
+                    className="progress-bar"
+                    style={{
+                      width: `${Math.min(100, Math.max(0, state.progress.percent ?? 0))}%`,
+                      animation: 'none',
+                    }}
+                  />
+                </div>
+                <p className="status-box-text">
+                  {state.progress.message
+                    ? `${state.progress.message} `
+                    : `Đang xử lý ${activeRepoLabel} (${activeBranch}). `}
+                  <strong>
+                    {typeof state.progress.percent === 'number' ? `${state.progress.percent}%` : ''}
+                  </strong>
+                  {' · '}
+                  Đã chạy {state.progress.elapsed_seconds ?? elapsedTicker}s
+                </p>
+              </>
+            ) : (
+              <>
+                <div className="progress-track" aria-hidden="true">
+                  <div className="progress-bar" />
+                </div>
+                <p className="status-box-text">
+                  Đang phân tích... <code>{activeRepoLabel}</code> ({activeBranch})
+                </p>
+              </>
+            )}
             <p className="status-box-meta">
-              {state.jobId ? `job_id: ${state.jobId}` : 'Đang gửi yêu cầu tới máy chủ phân tích'}
-              {state.usingMock ? ' · dữ liệu mẫu cục bộ' : ''}
+              {state.jobId ? `job_id: ${state.jobId}` : 'Đang gửi yêu cầu tới máy chủ'}
             </p>
           </div>
         )}
@@ -333,12 +401,20 @@ export default function HomePage() {
           <div className="status-box status-box--error" role="alert">
             <strong className="status-box-title">{errorText.title}</strong>
             <p className="status-box-text">
-              {errorText.detail} Kiểm tra lại link <code>{activeRepoLabel}</code> và nhánh{' '}
-              <code>{activeBranch}</code> trước khi thử lại.
+              {retryCountdown !== null
+                ? `Dịch vụ đang bận, thử lại sau ${retryCountdown} giây.`
+                : errorText.detail}
             </p>
             <div className="status-actions">
-              <button type="button" className="status-btn status-btn--danger" onClick={() => void submit()}>
-                Thử lại
+              <button
+                type="button"
+                className="status-btn status-btn--danger"
+                onClick={() => void submit()}
+                disabled={retryCountdown !== null && retryCountdown > 0}
+              >
+                {retryCountdown !== null && retryCountdown > 0
+                  ? `Thử lại (${retryCountdown}s)`
+                  : 'Thử lại'}
               </button>
               <button type="button" className="status-link-btn" onClick={reset}>
                 Đóng

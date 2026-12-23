@@ -20,7 +20,7 @@ function ensureMermaidInitialized() {
   mermaid.initialize({
     startOnLoad: false,
     theme: 'base',
-    securityLevel: 'loose',
+    securityLevel: 'strict',
     themeVariables: {
       fontFamily: "'Be Vietnam Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
       fontSize: '13px',
@@ -344,6 +344,10 @@ const MermaidView = memo(function MermaidView({
       }
     };
   }, [svgVersion, renderError, codeMapById, codeMapByName]);
+
+  if (!diagram || !diagram.trim()) {
+    return null;
+  }
 
   if (renderError) {
     return (

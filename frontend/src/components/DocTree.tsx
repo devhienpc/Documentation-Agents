@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { DriftAlert } from '../types/docs';
 
 /**
@@ -104,6 +104,29 @@ function collectFolderPaths(nodes: DocTreeNode[], acc: string[] = []): string[] 
   return acc;
 }
 
+function collectAncestorPathsForDoc(
+  nodes: DocTreeNode[],
+  targetDocId: string,
+  ancestors: string[] = []
+): string[] | null {
+  for (const node of nodes) {
+    if (node.type === 'file') {
+      if (node.item.docId === targetDocId) {
+        return ancestors;
+      }
+    } else {
+      const found = collectAncestorPathsForDoc(node.children, targetDocId, [
+        ...ancestors,
+        node.fullPath,
+      ]);
+      if (found) {
+        return found;
+      }
+    }
+  }
+  return null;
+}
+
 function folderContainsStale(
   folder: DocTreeFolderNode,
   staleByDocId: Map<string, DriftAlert>,
@@ -134,6 +157,7 @@ export default function DocTree({
   forceExpandAll = false,
 }: DocTreeProps) {
   const [collapsedFolders, setCollapsedFolders] = useState<Record<string, boolean>>({});
+  const itemButtonsRef = useRef<Map<string, HTMLButtonElement>>(new Map());
   const tree = useMemo(() => buildDocTree(items), [items]);
 
   const { staleByDocId, staleByPath } = useMemo(() => {
@@ -165,6 +189,32 @@ export default function DocTree({
     // Chỉ chạy khi người dùng bấm nút Thu gọn (token thay đổi)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [collapseAllToken]);
+
+  // Mặc định mở thư mục chứa tài liệu đang xem & cuộn mượt tới mục đang chọn
+  useEffect(() => {
+    if (!selectedDocId) {
+      return;
+    }
+    const ancestorPaths = collectAncestorPathsForDoc(tree, selectedDocId);
+    if (ancestorPaths && ancestorPaths.length > 0) {
+      setCollapsedFolders((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const folderPath of ancestorPaths) {
+          if (next[folderPath]) {
+            next[folderPath] = false;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }
+    const rafId = window.requestAnimationFrame(() => {
+      const btn = itemButtonsRef.current.get(selectedDocId);
+      btn?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [selectedDocId, tree]);
 
   const toggleFolder = (folderPath: string) => {
     setCollapsedFolders((prev) => ({
@@ -217,6 +267,13 @@ export default function DocTree({
         return (
           <li key={node.item.docId} className="doc-tree-item" role="treeitem" aria-selected={isSelected}>
             <button
+              ref={(el) => {
+                if (el) {
+                  itemButtonsRef.current.set(node.item.docId, el);
+                } else {
+                  itemButtonsRef.current.delete(node.item.docId);
+                }
+              }}
               type="button"
               className={`doc-tree-file${isSelected ? ' is-active' : ''}`}
               onClick={() => onSelect(node.item.docId)}

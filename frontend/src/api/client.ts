@@ -1,4 +1,4 @@
-import type { JobResultData } from '../types/docs';
+import type { JobProgress, JobResultData } from '../types/docs';
 import {
   getAuthToken,
   normalizeUserRole,
@@ -9,7 +9,6 @@ import {
 } from '../utils/authStorage';
 
 const ENV_API_URL: string | undefined = import.meta.env.VITE_API_URL;
-const ENV_API_KEY: string | undefined = import.meta.env.VITE_API_KEY;
 const ENV_MOCK_AUTH: string | undefined = import.meta.env.VITE_MOCK_AUTH;
 const ENV_ENABLE_MOCK_AUTH: string | undefined = import.meta.env.VITE_ENABLE_MOCK_AUTH;
 
@@ -18,14 +17,8 @@ export const IS_MOCK_AUTH_ENABLED: boolean =
   ENV_ENABLE_MOCK_AUTH !== 'false' &&
   (ENV_ENABLE_MOCK_AUTH === 'true' || ENV_MOCK_AUTH === 'true' || import.meta.env.DEV);
 
-/** URL backend Spring Boot dùng cho các API của portal. */
+/** URL backend Spring Boot Nhóm 2.2 dùng cho toàn bộ API của portal. */
 export const BASE_URL = ENV_API_URL || 'http://localhost:8080';
-
-/** URL dịch vụ phân tích (Nhóm 2.1 hoặc mock-2.1). Cấu hình qua VITE_API_URL. */
-const ANALYZE_BASE_URL = ENV_API_URL || 'http://localhost:3000';
-
-/** Khóa gửi qua header X-API-Key (khớp MOCK_API_KEY của mock-2.1). */
-const API_KEY = ENV_API_KEY || 'mock-api-key-example';
 
 export const FORBIDDEN_MESSAGE = 'Bạn không có quyền sử dụng chức năng này';
 
@@ -34,6 +27,7 @@ export type ApiErrorKind =
   | 'auth'
   | 'forbidden'
   | 'not_found'
+  | 'rate_limit'
   | 'http'
   | 'timeout'
   | 'job_failed'
@@ -45,13 +39,40 @@ export type ApiErrorKind =
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   readonly status?: number;
+  readonly retryAfterSeconds?: number;
 
-  constructor(kind: ApiErrorKind, message: string, status?: number) {
+  constructor(
+    kind: ApiErrorKind,
+    message: string,
+    status?: number,
+    retryAfterSeconds?: number
+  ) {
     super(message);
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
+}
+
+export function parseRetryAfterSeconds(headerValue: string | null | undefined, fallback = 30): number {
+  if (!headerValue) {
+    return fallback;
+  }
+  const trimmed = headerValue.trim();
+  if (!trimmed) {
+    return fallback;
+  }
+  if (/^\d+$/.test(trimmed)) {
+    const parsed = Number.parseInt(trimmed, 10);
+    return parsed > 0 ? parsed : fallback;
+  }
+  const targetMs = Date.parse(trimmed);
+  if (!Number.isNaN(targetMs)) {
+    const diffSec = Math.ceil((targetMs - Date.now()) / 1000);
+    return diffSec > 0 ? diffSec : fallback;
+  }
+  return fallback;
 }
 
 export function buildAuthHeaders(extraHeaders?: HeadersInit, includeJsonContentType = true): Headers {
@@ -85,15 +106,21 @@ export function handleHttpFailure(
   status: number,
   statusText: string,
   path: string,
-  serverMsg: string
+  serverMsg: string,
+  retryAfterHeader?: string | null
 ): never {
   if (status === 401) {
-    const isAuthEndpoint =
-      path.includes('/auth/login') || path.includes('/auth/register');
-    if (isAuthEndpoint) {
+    if (path.includes('/auth/login')) {
       throw new ApiError(
         'auth',
         'Email, tên đăng nhập hoặc mật khẩu không chính xác.',
+        401
+      );
+    }
+    if (path.includes('/auth/register')) {
+      throw new ApiError(
+        'auth',
+        serverMsg || 'Không thể đăng ký tài khoản.',
         401
       );
     }
@@ -117,6 +144,16 @@ export function handleHttpFailure(
     const msg = FORBIDDEN_MESSAGE;
     notifyForbidden(serverMsg || msg, path);
     throw new ApiError('forbidden', msg, 403);
+  }
+
+  if (status === 429 || status === 503) {
+    const retryAfterSeconds = parseRetryAfterSeconds(retryAfterHeader, 30);
+    throw new ApiError(
+      'rate_limit',
+      `Dịch vụ đang bận, thử lại sau ${retryAfterSeconds} giây.`,
+      status,
+      retryAfterSeconds
+    );
   }
 
   if (status === 404) {
@@ -143,7 +180,12 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
 }
 
 async function request<T>(base: string, path: string, options: RequestInit): Promise<T> {
-  const headers = buildAuthHeaders(options.headers);
+  const isPublicAuth =
+    path.includes('/auth/login') || path.includes('/auth/register');
+  const headers = buildAuthHeaders(options.headers, true);
+  if (isPublicAuth) {
+    headers.delete('Authorization');
+  }
 
   let response: Response;
   try {
@@ -160,7 +202,13 @@ async function request<T>(base: string, path: string, options: RequestInit): Pro
 
   if (!response.ok) {
     const serverMsg = await extractServerErrorMessage(response);
-    handleHttpFailure(response.status, response.statusText, path, serverMsg);
+    handleHttpFailure(
+      response.status,
+      response.statusText,
+      path,
+      serverMsg,
+      response.headers?.get?.('Retry-After')
+    );
   }
 
   if (response.status === 204) {
@@ -184,11 +232,12 @@ export interface AnalyzeResponse {
 export type JobResponse = Partial<JobResultData> & {
   job_id: string;
   status: string;
-  error?: string;
+  progress?: JobProgress;
+  error?: string | { message?: string };
 };
 
 /**
- * POST /api/projects/analyze: gọi qua Backend Spring Boot để nạp JSON + mã nguồn gốc vào MySQL và Qdrant.
+ * POST /api/projects/analyze: gọi qua Backend Spring Boot Nhóm 2.2.
  */
 export function analyzeViaBackend(
   repoUrl: string,
@@ -203,30 +252,13 @@ export function analyzeViaBackend(
 }
 
 /**
- * POST /api/v1/docs/analyze: kích hoạt phân tích repository.
- */
-export function startAnalysis(
-  repoUrl: string,
-  branch: string,
-  signal?: AbortSignal
-): Promise<AnalyzeResponse> {
-  return request<AnalyzeResponse>(ANALYZE_BASE_URL, '/api/v1/docs/analyze', {
-    method: 'POST',
-    headers: { 'X-API-Key': API_KEY },
-    body: JSON.stringify({ repo_url: repoUrl, branch }),
-    signal,
-  });
-}
-
-/**
- * GET /api/v1/docs/jobs/:id: lấy trạng thái hoặc kết quả của job.
+ * GET /api/projects/jobs/:id: hỏi trạng thái job qua Backend Spring Boot Nhóm 2.2 (nếu backend trả về trạng thái bất đồng bộ).
  */
 export function fetchJob(jobId: string, signal?: AbortSignal): Promise<JobResponse> {
   return request<JobResponse>(
-    ANALYZE_BASE_URL,
-    `/api/v1/docs/jobs/${encodeURIComponent(jobId)}`,
+    BASE_URL,
+    `/api/projects/jobs/${encodeURIComponent(jobId)}`,
     {
-      headers: { 'X-API-Key': API_KEY },
       signal,
     }
   );
@@ -426,16 +458,16 @@ export async function loginRequest(
  * Fallback sang lưu mock user trong localStorage nếu backend chưa bật endpoint /api/auth/register.
  */
 export async function registerRequest(
-  fullName: string,
-  identifier: string,
+  username: string,
+  email: string,
   password: string
 ): Promise<{ name: string; role: 'VIEWER' }> {
-  const trimmedName = fullName.trim();
-  const trimmedId = identifier.trim();
+  const trimmedUsername = username.trim();
+  const trimmedEmail = email.trim();
   const trimmedPass = password.trim();
 
-  if (!trimmedName || !trimmedId || !trimmedPass) {
-    throw new ApiError('http', 'Vui lòng điền đầy đủ họ tên, email/tên đăng nhập và mật khẩu.', 400);
+  if (!trimmedUsername || !trimmedEmail || !trimmedPass) {
+    throw new ApiError('http', 'Vui lòng điền đầy đủ tên đăng nhập, email và mật khẩu.', 400);
   }
 
   const runMockRegister = (): { name: string; role: 'VIEWER' } => {
@@ -444,21 +476,35 @@ export async function registerRequest(
     }
     const existing = loadMockUsers();
     const isDuplicate =
-      trimmedId.toLowerCase() === MOCK_DEV_ACCOUNT.username.toLowerCase() ||
-      existing.some((u) => u.identifier.toLowerCase() === trimmedId.toLowerCase());
+      MOCK_SAMPLE_ACCOUNTS.some(
+        (acc) =>
+          acc.username.toLowerCase() === trimmedUsername.toLowerCase() ||
+          acc.email.toLowerCase() === trimmedEmail.toLowerCase()
+      ) ||
+      existing.some(
+        (u) =>
+          u.identifier.toLowerCase() === trimmedUsername.toLowerCase() ||
+          u.identifier.toLowerCase() === trimmedEmail.toLowerCase()
+      );
     if (isDuplicate) {
-      throw new ApiError('http', 'Email hoặc tên đăng nhập này đã được sử dụng.', 409);
+      throw new ApiError('http', 'Tên đăng nhập hoặc email này đã được sử dụng.', 409);
     }
     saveMockUsers([
       ...existing,
       {
-        fullName: trimmedName,
-        identifier: trimmedId,
+        fullName: trimmedUsername,
+        identifier: trimmedEmail,
+        password: trimmedPass,
+        role: 'VIEWER',
+      },
+      {
+        fullName: trimmedUsername,
+        identifier: trimmedUsername,
         password: trimmedPass,
         role: 'VIEWER',
       },
     ]);
-    return { name: trimmedName, role: 'VIEWER' };
+    return { name: trimmedUsername, role: 'VIEWER' };
   };
 
   if (ENV_MOCK_AUTH === 'true' || ENV_ENABLE_MOCK_AUTH === 'true') {
@@ -470,15 +516,12 @@ export async function registerRequest(
     await request<LoginApiResponse>(BASE_URL, '/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
-        name: trimmedName,
-        fullName: trimmedName,
-        username: trimmedId,
-        email: trimmedId,
+        username: trimmedUsername,
+        email: trimmedEmail,
         password: trimmedPass,
-        role: 'VIEWER',
       }),
     });
-    return { name: trimmedName, role: 'VIEWER' };
+    return { name: trimmedUsername, role: 'VIEWER' };
   } catch (err) {
     if (err instanceof ApiError && (err.kind === 'network' || err.kind === 'not_found')) {
       return runMockRegister();
@@ -490,15 +533,27 @@ export async function registerRequest(
 /**
  * Chuyển lỗi bất kỳ thành thông báo tiếng Việt: chuyện gì xảy ra và bước tiếp theo.
  */
-export function describeError(err: unknown): { title: string; detail: string } {
+export function describeError(err: unknown): {
+  title: string;
+  detail: string;
+  retryAfterSeconds?: number;
+} {
   if (err instanceof ApiError) {
     switch (err.kind) {
       case 'network':
         return {
           title: 'Không kết nối được tới máy chủ phân tích',
           detail:
-            'Tài liệu đã phân tích trước đó vẫn xem được. Kiểm tra Backend hoặc dịch vụ 2.1 đang chạy, rồi bấm Thử lại.',
+            'Tài liệu đã phân tích trước đó vẫn xem được. Kiểm tra Backend đang chạy, rồi bấm Thử lại.',
         };
+      case 'rate_limit': {
+        const seconds = err.retryAfterSeconds ?? 30;
+        return {
+          title: 'Dịch vụ đang bận',
+          detail: `Dịch vụ đang bận, thử lại sau ${seconds} giây.`,
+          retryAfterSeconds: seconds,
+        };
+      }
       case 'forbidden':
         return {
           title: 'Từ chối quyền truy cập (HTTP 403)',
@@ -507,7 +562,7 @@ export function describeError(err: unknown): { title: string; detail: string } {
       case 'auth':
         return {
           title: 'Yêu cầu xác thực không hợp lệ',
-          detail: err.message || 'Vui lòng đăng nhập lại hoặc kiểm tra khóa API.',
+          detail: err.message || 'Vui lòng đăng nhập lại.',
         };
       case 'not_found':
         return {
