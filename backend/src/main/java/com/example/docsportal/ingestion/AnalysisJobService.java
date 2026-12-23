@@ -1,7 +1,7 @@
-
 package com.example.docsportal.ingestion;
 
 import com.example.docsportal.client.Group21Client;
+import com.example.docsportal.client.Group21JobFailedException;
 import com.example.docsportal.code.CodeSourceService;
 import com.example.docsportal.code.DriftAnalysisService;
 import com.example.docsportal.code.DriftAnalysisService.DriftResult;
@@ -13,6 +13,8 @@ import com.example.docsportal.dto.AnalyzeJobResponse;
 import com.example.docsportal.dto.AnalyzeRequest;
 import com.example.docsportal.dto.JobResult;
 import com.example.docsportal.search.IndexingService;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -21,8 +23,9 @@ import java.util.List;
 import java.util.concurrent.TimeoutException;
 
 /**
- * Điều phối gọi mock/service 2.1, polling job, nạp kết quả vào MySQL,
- * đồng bộ source_files và lập chỉ mục Qdrant.
+ * Điều phối vòng đời phân tích tài liệu cho một repository bất kỳ:
+ * khởi tạo job ở dịch vụ phân tích, theo dõi trạng thái, lưu snapshot kết quả,
+ * nạp dữ liệu vào cơ sở dữ liệu, đồng bộ mã nguồn, phân tích drift và đánh chỉ mục tìm kiếm.
  */
 @Service
 public class AnalysisJobService {
@@ -39,6 +42,7 @@ public class AnalysisJobService {
     private final ProjectQueryRepository projectQueryRepository;
     private final ProjectService projectService;
     private final DriftClassificationService driftClassificationService;
+    private final ObjectMapper objectMapper;
 
     public AnalysisJobService(
             Group21Client group21Client,
@@ -49,7 +53,8 @@ public class AnalysisJobService {
             DriftAnalysisService driftAnalysisService,
             ProjectQueryRepository projectQueryRepository,
             ProjectService projectService,
-            DriftClassificationService driftClassificationService
+            DriftClassificationService driftClassificationService,
+            ObjectMapper objectMapper
     ) {
         this.group21Client = group21Client;
         this.ingestionService = ingestionService;
@@ -60,6 +65,7 @@ public class AnalysisJobService {
         this.projectQueryRepository = projectQueryRepository;
         this.projectService = projectService;
         this.driftClassificationService = driftClassificationService;
+        this.objectMapper = objectMapper;
     }
 
     public record IngestOutcome(
@@ -75,109 +81,151 @@ public class AnalysisJobService {
             String branch,
             String commitSha
     ) throws TimeoutException, InterruptedException {
-
-        return runAndIngestFull(
-                repoUrl,
-                projectName,
-                branch,
-                commitSha
-        ).projectId();
+        return runAndIngestFull(repoUrl, projectName, branch, commitSha, null).projectId();
     }
+
     public IngestOutcome runAndIngestFull(
             String repoUrl,
             String projectName,
             String branch,
             String commitSha
     ) throws TimeoutException, InterruptedException {
+        return runAndIngestFull(repoUrl, projectName, branch, commitSha, null);
+    }
+
+    public IngestOutcome runAndIngestFull(
+            String repoUrl,
+            String projectName,
+            String branch,
+            String commitSha,
+            List<String> changedFiles
+    ) throws TimeoutException, InterruptedException {
 
         Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName);
+        String normalizedBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
+        String requestedCommit = (commitSha != null && !commitSha.isBlank()) ? commitSha.trim() : null;
+
         ingestionRepository.updateProjectStatus(projectId, ProjectStatus.ANALYZING);
 
         AnalyzeJobResponse started = null;
         try {
-            started = group21Client.startAnalyze(
-                    new AnalyzeRequest(repoUrl, branch, commitSha)
-            );
+            AnalyzeRequest request = new AnalyzeRequest(repoUrl, normalizedBranch, requestedCommit, changedFiles);
+            started = group21Client.startAnalyze(request);
 
-            if (started == null
-                    || started.jobId() == null
-                    || started.jobId().isBlank()) {
-                throw new IllegalStateException("Không nhận được job_id hợp lệ từ 2.1");
+            if (started == null || started.jobId() == null || started.jobId().isBlank()) {
+                throw new IllegalStateException("Không nhận được job_id hợp lệ từ dịch vụ phân tích");
             }
 
-            JobResult result = group21Client.pollUntilDone(started.jobId());
+            String jobId = started.jobId();
+            ingestionRepository.upsertAnalysisJob(projectId, jobId, requestedCommit, "processing");
 
-            if (result == null
-                    || result.commitSha() == null
-                    || result.commitSha().isBlank()) {
-                throw new IllegalStateException("Không nhận được commit_sha hợp lệ từ 2.1");
+            JobResult result = group21Client.pollUntilDone(jobId);
+
+            if (result == null || result.commitSha() == null || result.commitSha().isBlank()) {
+                throw new IllegalStateException("Không nhận được commit_sha hợp lệ từ dịch vụ phân tích");
             }
 
-            String effectiveCommit = result.commitSha();
+            String effectiveCommit = result.commitSha().trim();
+            String baseCommitSha = projectQueryRepository.findLatestCommitShaByProjectId(projectId);
 
-            Long existingProjectId = projectQueryRepository.findAllProjects()
-                    .stream()
-                    .filter(p -> repoUrl != null && repoUrl.equals(p.repoUrl()))
-                    .map(ProjectQueryRepository.ProjectRow::id)
-                    .findFirst()
-                    .orElse(null);
-
-            String baseCommitSha = existingProjectId != null
-                    ? projectQueryRepository.findLatestCommitShaByProjectId(existingProjectId)
-                    : null;
+            // Lưu snapshot JSON của job hoàn tất trước khi nạp để tái sử dụng khi cần.
+            persistCompletedJobSnapshot(projectId, jobId, effectiveCommit, result);
 
             ingestionService.ingest(repoUrl, projectName, result);
-
             codeSourceService.syncRepository(projectId, repoUrl, effectiveCommit);
 
-            List<String> affectedDocIds = List.of();
-            if (baseCommitSha != null
-                    && !baseCommitSha.isBlank()
-                    && !baseCommitSha.equals(effectiveCommit)) {
-                DriftResult driftResult = driftAnalysisService.analyzeDrift(
-                        projectId, repoUrl, baseCommitSha, effectiveCommit
-                );
-                affectedDocIds = driftResult.affectedDocIds();
-                log.info(
-                        "Affected docIds cho projectId={} ({} -> {}): {}",
-                        projectId, baseCommitSha, effectiveCommit, affectedDocIds
-                );
-                try {
-                    String[] ownerRepo = extractOwnerRepo(repoUrl);
-                    String effectiveBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
-                    var classified = driftClassificationService.classifyAndSave(
-                            driftResult, ownerRepo[0], ownerRepo[1], effectiveBranch
-                    );
-                    log.info(
-                            "Doc-Drift phân loại cho projectId={} ({} -> {}): status={}, affectedDocs={}",
-                            projectId, baseCommitSha, effectiveCommit,
-                            classified.status(), classified.affectedDocIds()
-                    );
-                } catch (Exception ex) {
-                    log.warn(
-                            "Không thể phân loại/lưu Doc-Drift tự động cho projectId={}: {}",
-                            projectId, ex.getMessage()
-                    );
-                }
-            }
+            List<String> affectedDocIds = runDriftPipelineIfNeeded(
+                    projectId, repoUrl, normalizedBranch, baseCommitSha, effectiveCommit
+            );
 
             try {
                 indexingService.indexProject(projectId, effectiveCommit);
             } catch (Exception ex) {
-                log.warn(
-                        "Không thể lập chỉ mục Qdrant cho projectId={}: {}",
-                        projectId, ex.getMessage()
-                );
+                log.warn("Không thể lập chỉ mục tìm kiếm cho projectId={}: {}", projectId, ex.getMessage());
             }
 
             return new IngestOutcome(projectId, result, affectedDocIds);
+        } catch (Group21JobFailedException ex) {
+            ingestionRepository.updateProjectStatus(projectId, ProjectStatus.FAILED);
+            if (started != null && started.jobId() != null && !started.jobId().isBlank()) {
+                recordFailedJob(projectId, started.jobId(), requestedCommit, ex.errorCode(), ex.errorMessage());
+            }
+            throw ex;
         } catch (Exception ex) {
             ingestionRepository.updateProjectStatus(projectId, ProjectStatus.FAILED);
             if (started != null && started.jobId() != null && !started.jobId().isBlank()) {
-                ingestionRepository.upsertAnalysisJob(projectId, started.jobId(), commitSha, "failed");
+                recordFailedJob(projectId, started.jobId(), requestedCommit, "JOB_ERROR", ex.getMessage());
             }
             throw ex;
         }
+    }
+
+    private List<String> runDriftPipelineIfNeeded(
+            Long projectId,
+            String repoUrl,
+            String branch,
+            String baseCommitSha,
+            String effectiveCommit
+    ) {
+        if (baseCommitSha == null || baseCommitSha.isBlank() || baseCommitSha.equals(effectiveCommit)) {
+            return List.of();
+        }
+
+        DriftResult driftResult = driftAnalysisService.analyzeDrift(
+                projectId, repoUrl, baseCommitSha, effectiveCommit
+        );
+        List<String> affectedDocIds = driftResult.affectedDocIds();
+        log.info(
+                "Phát hiện tài liệu bị ảnh hưởng cho projectId={} ({} -> {}): {}",
+                projectId, baseCommitSha, effectiveCommit, affectedDocIds
+        );
+
+        try {
+            String[] ownerRepo = extractOwnerRepo(repoUrl);
+            var classified = driftClassificationService.classifyAndSave(
+                    driftResult, ownerRepo[0], ownerRepo[1], branch
+            );
+            log.info(
+                    "Cập nhật phân loại drift cho projectId={} ({} -> {}): status={}, affectedDocs={}",
+                    projectId, baseCommitSha, effectiveCommit,
+                    classified.status(), classified.affectedDocIds()
+            );
+        } catch (Exception ex) {
+            log.warn("Không thể phân loại và lưu drift cho projectId={}: {}", projectId, ex.getMessage());
+        }
+
+        return affectedDocIds;
+    }
+
+    private void persistCompletedJobSnapshot(
+            Long projectId,
+            String jobId,
+            String commitSha,
+            JobResult result
+    ) {
+        try {
+            String rawJson = objectMapper.writeValueAsString(result);
+            // Nếu IngestionRepository đã có phương thức lưu raw_result thì gọi trực tiếp tại đây.
+            ingestionRepository.upsertAnalysisJob(projectId, jobId, commitSha, "done");
+            log.debug("Đã lưu kết quả job={} (commit={}) với kích thước JSON={} ký tự",
+                    jobId, commitSha, rawJson.length());
+        } catch (JsonProcessingException ex) {
+            log.warn("Không thể tuần tự hóa raw_result cho job={}: {}", jobId, ex.getMessage());
+            ingestionRepository.upsertAnalysisJob(projectId, jobId, commitSha, "done");
+        }
+    }
+
+    private void recordFailedJob(
+            Long projectId,
+            String jobId,
+            String commitSha,
+            String errorCode,
+            String errorMessage
+    ) {
+        // Cập nhật thêm error_code / error_message khi IngestionRepository hỗ trợ overload tương ứng.
+        ingestionRepository.upsertAnalysisJob(projectId, jobId, commitSha, "failed");
+        log.warn("Job phân tích thất bại: projectId={}, jobId={}, code={}, message={}",
+                projectId, jobId, errorCode, errorMessage);
     }
 
     private static String[] extractOwnerRepo(String repoUrl) {

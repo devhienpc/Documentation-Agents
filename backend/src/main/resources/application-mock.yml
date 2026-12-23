@@ -1,0 +1,10 @@
+spring:
+  config:
+    activate:
+      on-profile: mock
+
+group21:
+  base-url: http://localhost:3000
+  api-key: mock-api-key-example
+  poll-interval-ms: 4000
+  poll-timeout-ms: 15000

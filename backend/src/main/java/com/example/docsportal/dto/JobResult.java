@@ -11,11 +11,21 @@ public record JobResult(
         @JsonProperty("job_id") String jobId,
         @JsonProperty("status") String status,
         @JsonProperty("commit_sha") String commitSha,
+        @JsonProperty("progress") Integer progress,
+        @JsonProperty("deduplicated") Boolean deduplicated,
+        @JsonProperty("error") JobError error,
         @JsonProperty("code_map") List<CodeMapNode> codeMap,
         @JsonProperty("documents") List<DocumentDto> documents
 ) {
     public JobResult {
-        codeMap = codeMap == null ? List.of() : codeMap;
-        documents = documents == null ? List.of() : documents;
+        codeMap = codeMap == null ? List.of() : List.copyOf(codeMap);
+        documents = documents == null ? List.of() : List.copyOf(documents);
+    }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record JobError(
+            @JsonProperty("code") String code,
+            @JsonProperty("message") String message
+    ) {
     }
 }

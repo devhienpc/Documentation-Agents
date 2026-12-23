@@ -1,4 +1,4 @@
-package com.example.docsportal.domain;
+package com.example.docsportal.dto;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.Email;

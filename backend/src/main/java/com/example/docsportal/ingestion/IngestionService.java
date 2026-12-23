@@ -14,7 +14,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-// Nạp dữ liệu JobResultDto  vào MySQL thông qua IngestionRepository.
 @Service
 public class IngestionService {
 
@@ -35,10 +34,25 @@ public class IngestionService {
         this.projectService = projectService;
     }
 
+    public record IngestionStats(
+            Long projectId,
+            int documentsCount,
+            int nodesCount,
+            int totalCalls,
+            int unresolvedCalls,
+            int specsCount
+    ) {
+    }
+
     @Transactional
     public Long ingest(String repoUrl, String projectName, JobResult result) {
+        return ingestWithStats(repoUrl, projectName, result).projectId();
+    }
+
+    @Transactional
+    public IngestionStats ingestWithStats(String repoUrl, String projectName, JobResult result) {
         if (result == null) {
-            throw new IllegalArgumentException("JobResultDto không được null");
+            throw new IllegalArgumentException("JobResult không được null");
         }
 
         Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName);
@@ -47,20 +61,30 @@ public class IngestionService {
         ingestionRepository.upsertAnalysisJob(projectId, result.jobId(), result.commitSha(), jobStatus);
         ingestionRepository.updateProjectAfterIngest(projectId, result.commitSha(), result.jobId());
 
-        Map<String, Long> nodeIdToPk = upsertCodeMapNodes(projectId, result.codeMap());
-        replaceAndInsertNodeCalls(projectId, result.codeMap(), nodeIdToPk);
-        upsertDocumentsAndSpecs(projectId, result.documents());
+        List<CodeMapNode> nodes = result.codeMap() != null ? result.codeMap() : List.of();
+        List<DocumentDto> documents = result.documents() != null ? result.documents() : List.of();
 
-        saveDriftSnapshots(projectId, result);
+        Map<String, Long> nodeIdToPk = upsertCodeMapNodes(projectId, nodes);
+        int[] callCounts = replaceAndInsertNodeCalls(projectId, nodes, nodeIdToPk);
+        int specsCount = upsertDocumentsAndSpecs(projectId, documents);
 
-        return projectId;
+        saveDriftSnapshots(projectId, result, nodes, documents);
+
+        return new IngestionStats(
+                projectId,
+                documents.size(),
+                nodeIdToPk.size(),
+                callCounts[0],
+                callCounts[1],
+                specsCount
+        );
     }
 
     private Map<String, Long> upsertCodeMapNodes(Long projectId, List<CodeMapNode> nodes) {
         Map<String, Long> nodeIdToPk = new HashMap<>();
 
         for (CodeMapNode node : nodes) {
-            if (node.nodeId() == null || node.nodeId().isBlank()) {
+            if (node == null || node.nodeId() == null || node.nodeId().isBlank()) {
                 continue;
             }
             int startLine = node.startLine() != null ? node.startLine() : 0;
@@ -83,26 +107,37 @@ public class IngestionService {
         return nodeIdToPk;
     }
 
-    private void replaceAndInsertNodeCalls(
+    private int[] replaceAndInsertNodeCalls(
             Long projectId,
             List<CodeMapNode> nodes,
             Map<String, Long> nodeIdToPk
     ) {
         ingestionRepository.deleteNodeCallsByProjectId(projectId);
+        int total = 0;
+        int unresolved = 0;
 
         for (CodeMapNode node : nodes) {
+            if (node == null) {
+                continue;
+            }
             String callerNodeId = node.nodeId();
             if (callerNodeId == null || callerNodeId.isBlank()) {
                 continue;
             }
             Long callerPk = nodeIdToPk.get(callerNodeId);
+            List<String> calls = node.calls() != null ? node.calls() : List.of();
 
-            for (String calleeNodeId : node.calls()) {
+            for (String calleeNodeId : calls) {
                 if (calleeNodeId == null || calleeNodeId.isBlank()) {
                     continue;
                 }
                 Long calleePk = nodeIdToPk.get(calleeNodeId);
-                String status = (calleePk != null) ? STATUS_ANALYZED : STATUS_UNPARSED;
+                boolean resolved = calleePk != null;
+                String status = resolved ? STATUS_ANALYZED : STATUS_UNPARSED;
+                total++;
+                if (!resolved) {
+                    unresolved++;
+                }
 
                 ingestionRepository.upsertNodeCall(
                         projectId,
@@ -114,11 +149,14 @@ public class IngestionService {
                 );
             }
         }
+        return new int[]{total, unresolved};
     }
 
-    private void upsertDocumentsAndSpecs(Long projectId, List<DocumentDto> documents) {
+    private int upsertDocumentsAndSpecs(Long projectId, List<DocumentDto> documents) {
+        int insertedSpecs = 0;
+
         for (DocumentDto doc : documents) {
-            if (doc.docId() == null || doc.docId().isBlank()) {
+            if (doc == null || doc.docId() == null || doc.docId().isBlank()) {
                 continue;
             }
             String sourceNodeIdsJson = toJsonArray(doc.sourceNodeIds());
@@ -139,8 +177,9 @@ public class IngestionService {
             }
 
             ingestionRepository.deleteSpecsByDocumentId(documentPk);
-            for (SpecItem spec : doc.specs()) {
-                if (spec.key() == null) {
+            List<SpecItem> specs = doc.specs() != null ? doc.specs() : List.of();
+            for (SpecItem spec : specs) {
+                if (spec == null || spec.key() == null) {
                     continue;
                 }
                 ingestionRepository.insertDocSpec(
@@ -148,8 +187,10 @@ public class IngestionService {
                         spec.key(),
                         spec.value() != null ? spec.value() : ""
                 );
+                insertedSpecs++;
             }
         }
+        return insertedSpecs;
     }
 
     private String toJsonArray(List<String> items) {
@@ -162,30 +203,23 @@ public class IngestionService {
 
     private void saveDriftSnapshots(
             Long projectId,
-            JobResult result
+            JobResult result,
+            List<CodeMapNode> nodes,
+            List<DocumentDto> documents
     ) {
         String commitSha = result.commitSha();
-
         if (commitSha == null || commitSha.isBlank()) {
-            throw new IllegalArgumentException(
-                    "Không thể lưu snapshot khi thiếu commit_sha"
-            );
+            throw new IllegalArgumentException("Không thể lưu snapshot khi thiếu commit_sha");
         }
 
-        ingestionRepository.deleteDriftSnapshots(
-                projectId, commitSha
-        );
+        ingestionRepository.deleteDriftSnapshots(projectId, commitSha);
 
-        for (CodeMapNode node : result.codeMap()) {
-            if (node.nodeId() == null || node.nodeId().isBlank()) {
+        for (CodeMapNode node : nodes) {
+            if (node == null || node.nodeId() == null || node.nodeId().isBlank()) {
                 continue;
             }
-
-            int startLine = node.startLine() != null
-                    ? node.startLine() : 0;
-
-            int endLine = node.endLine() != null
-                    ? node.endLine() : 0;
+            int startLine = node.startLine() != null ? node.startLine() : 0;
+            int endLine = node.endLine() != null ? node.endLine() : 0;
 
             ingestionRepository.insertCodeMapSnapshot(
                     projectId,
@@ -198,28 +232,17 @@ public class IngestionService {
             );
         }
 
-        for (DocumentDto doc : result.documents()) {
-            if (doc.docId() == null || doc.docId().isBlank()) {
+        for (DocumentDto doc : documents) {
+            if (doc == null || doc.docId() == null || doc.docId().isBlank()) {
                 continue;
             }
-
-            if (doc.sourceNodeIds() == null) {
-                continue;
-            }
-
-            for (String nodeId : doc.sourceNodeIds()) {
+            List<String> sourceNodeIds = doc.sourceNodeIds() != null ? doc.sourceNodeIds() : List.of();
+            for (String nodeId : sourceNodeIds) {
                 if (nodeId == null || nodeId.isBlank()) {
                     continue;
                 }
-
-                ingestionRepository.insertDocSourceNode(
-                        projectId,
-                        commitSha,
-                        doc.docId(),
-                        nodeId
-                );
+                ingestionRepository.insertDocSourceNode(projectId, commitSha, doc.docId(), nodeId);
             }
         }
     }
-
 }

@@ -3,7 +3,7 @@ package com.example.docsportal.api;
 import com.example.docsportal.auth.UserManagementService;
 import com.example.docsportal.dto.UserRecord;
 import com.example.docsportal.dto.AdminCreateUserRequest;
-import com.example.docsportal.domain.AdminUpdateUserRequest;
+import com.example.docsportal.dto.AdminUpdateUserRequest;
 import com.example.docsportal.dto.UpdateUserRoleRequest;
 import com.example.docsportal.dto.UpdateUserStatusRequest;
 import com.example.docsportal.dto.UserResponse;

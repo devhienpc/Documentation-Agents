@@ -24,6 +24,10 @@ spring:
     enabled: true
     locations: classpath:db/migration
 
+  spring:
+    profiles:
+      active: ${SPRING_PROFILES_ACTIVE:}
+
 # Cấu hình dịch vụ Nhóm 2.1 (gửi header X-API-Key)
 group21:
   base-url: ${GROUP21_BASE_URL:http://localhost:3000}
