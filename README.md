@@ -80,6 +80,12 @@ Chạy ứng dụng ở thư mục backend với profile `dev` để tự khởi
   - `dev_user` / `Dev@123` (`DEV`)
   - `dev_admin` / `Admin@123` (`ADMIN`)
 
+#### Kích hoạt profile `mock`
+
+- **Windows (PowerShell / CMD):**
+  ```powershell
+  .\mvnw.cmd spring-boot:run "-Dspring-boot.run.profiles=mock"
+  
 ### 4. Chạy Frontend (React + Vite)
 
 ```bash

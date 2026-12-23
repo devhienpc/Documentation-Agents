@@ -182,6 +182,7 @@ public class DriftAlertRepository {
                 projectId,
                 docId
         );
+        jdbcTemplate.update("UPDATE projects SET is_stale = 1 WHERE id = ?", projectId);
     }
 
 

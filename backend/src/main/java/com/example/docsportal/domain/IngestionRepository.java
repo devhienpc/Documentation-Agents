@@ -93,13 +93,14 @@ public class IngestionRepository {
         String sql = """
                 UPDATE projects
                 SET latest_commit_sha = COALESCE(?, latest_commit_sha),
+                    current_commit_sha = COALESCE(?, current_commit_sha),
                     last_job_id = COALESCE(?, last_job_id),
                     last_analyzed_at = CURRENT_TIMESTAMP,
                     status = ?,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """;
-        jdbcTemplate.update(sql, commitSha, jobId, ProjectStatus.READY.value(), projectId);
+        jdbcTemplate.update(sql, commitSha, commitSha, jobId, ProjectStatus.READY.value(), projectId);
     }
 
     // Thêm mới hoặc cập nhật một node trong bảng code_map_nodes.

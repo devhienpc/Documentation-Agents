@@ -7,6 +7,10 @@ const { randomUUID } = require('crypto');
 const app = express();
 app.use(express.json());
 
+app.get('/health', (_req, res) => {
+  res.json({ status: 'ok' });
+});
+
 const PORT = process.env.MOCK_PORT || 3000;
 
 const EXPECTED_API_KEY =
@@ -103,9 +107,9 @@ app.post('/api/v1/docs/analyze', requireApiKey, (req, res) => {
     if (incremental) {
       const expectedFiles = data.changed_files;
 
-      if (!Array.isArray(expectedFiles) ||
+      if (changed_files.length > 0 && (!Array.isArray(expectedFiles) ||
           JSON.stringify([...expectedFiles].sort()) !==
-          JSON.stringify([...changed_files].sort())) {
+          JSON.stringify([...changed_files].sort()))) {
         return res.status(422).json({
           error: 'Fixture changed_files mismatch'
         });

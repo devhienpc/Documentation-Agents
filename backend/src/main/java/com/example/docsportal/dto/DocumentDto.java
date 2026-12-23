@@ -5,7 +5,6 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.List;
 
-// DTO biểu diễn một tài liệu kỹ thuật do Nhóm 2.1 sinh ra.
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record DocumentDto(
         @JsonProperty("doc_id") String docId,
@@ -17,7 +16,7 @@ public record DocumentDto(
         @JsonProperty("specs") List<SpecItem> specs
 ) {
     public DocumentDto {
-        sourceNodeIds = sourceNodeIds == null ? List.of() : sourceNodeIds;
-        specs = specs == null ? List.of() : specs;
+        sourceNodeIds = sourceNodeIds == null ? List.of() : List.copyOf(sourceNodeIds);
+        specs = specs == null ? List.of() : List.copyOf(specs);
     }
 }

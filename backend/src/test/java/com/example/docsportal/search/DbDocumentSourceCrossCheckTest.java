@@ -176,6 +176,7 @@ class DbDocumentSourceCrossCheckTest {
                     display_name VARCHAR(255) NULL,
                     branch VARCHAR(255) NOT NULL DEFAULT 'main',
                     latest_commit_sha VARCHAR(64),
+                    current_commit_sha VARCHAR(64),
                     last_job_id VARCHAR(128),
                     status VARCHAR(32) NOT NULL DEFAULT 'pending',
                     last_analyzed_at TIMESTAMP NULL DEFAULT NULL,
