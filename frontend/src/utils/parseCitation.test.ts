@@ -187,4 +187,10 @@ describe('linkifyCitationsForMarkdown & parseCitationHref', () => {
       endLine: 28,
     });
   });
+
+  it('leaves malformed citations as plain text without converting to #cite links', () => {
+    const markdown = 'Lỗi [broken.js:0-0] và [reversed.js:30-10] hoặc [../secret.js:1-5] và [onlyfile.js].';
+    expect(linkifyCitationsForMarkdown(markdown)).toBe(markdown);
+    expect(splitTextWithCitations(markdown)).toEqual([{ type: 'text', text: markdown }]);
+  });
 });

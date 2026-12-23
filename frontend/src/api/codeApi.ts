@@ -288,8 +288,24 @@ export async function fetchCodeSnippet({
       throw error;
     }
 
-    void MOCK_SOURCE_FILES;
     const message = error instanceof Error ? error.message : 'Không thể tải mã nguồn';
+    if (message === FORBIDDEN_MESSAGE) {
+      throw error;
+    }
+
+    const mockCode = MOCK_SOURCE_FILES[filePath];
+    if (mockCode !== undefined) {
+      return {
+        filePath,
+        code: mockCode,
+        startLine: normalizedStart,
+        endLine: normalizedEnd,
+        baseLine: 1,
+        source: 'mock',
+        fallbackReason: `Đang hiển thị dữ liệu mẫu cục bộ (${message}).`,
+      };
+    }
+
     throw new Error(`Không lấy được mã nguồn "${filePath}" từ backend (${message}).`);
   }
 }

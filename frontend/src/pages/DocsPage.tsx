@@ -196,7 +196,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
   const effectiveProjectId = routeProjectId ?? jobProjectId ?? (jobData.documents.length > 0 ? 1 : undefined);
 
   useEffect(() => {
-    if (isDemo || !effectiveProjectId) {
+    if (isDemo || !effectiveProjectId || !canManageDriftAndAnalyze) {
       setOpenDriftAlerts([]);
       return;
     }
@@ -215,7 +215,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
         }
       });
     return () => controller.abort();
-  }, [effectiveProjectId, isDemo]);
+  }, [canManageDriftAndAnalyze, effectiveProjectId, isDemo]);
 
   const treeItems: DocTreeItem[] = useMemo(
     () =>
@@ -316,6 +316,8 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     baseLine: number;
     isLoading: boolean;
     error: string | null;
+    source?: 'api' | 'mock';
+    fallbackReason?: string;
   }>({ code: '', baseLine: 1, isLoading: false, error: null });
 
   useEffect(() => {
@@ -330,12 +332,13 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
         baseLine: 1,
         isLoading: false,
         error: null,
+        source: 'mock',
       });
       return;
     }
 
     const controller = new AbortController();
-    const projectId = String((jobData as { project_id?: number }).project_id ?? 1);
+    const projectId = String(effectiveProjectId ?? 1);
 
     setLoadedCode((prev) => ({ ...prev, isLoading: true, error: null }));
     fetchCodeSnippet({
@@ -352,6 +355,8 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
             baseLine: res.baseLine,
             isLoading: false,
             error: null,
+            source: res.source,
+            fallbackReason: res.fallbackReason,
           });
         }
       })
@@ -368,7 +373,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
       });
 
     return () => controller.abort();
-  }, [activeCodeTarget, jobData, isDemo]);
+  }, [activeCodeTarget, effectiveProjectId, isDemo]);
 
   const stableCodeMap = useMemo(() => jobData.code_map, [jobData.code_map]);
 
@@ -820,6 +825,8 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                     baseLine={loadedCode.baseLine}
                     isLoading={loadedCode.isLoading}
                     error={loadedCode.error}
+                    source={loadedCode.source}
+                    fallbackReason={loadedCode.fallbackReason}
                     scrollKey={codeScrollKey}
                     onClose={() => setActiveCodeTarget(null)}
                   />
