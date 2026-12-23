@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, analyzeViaBackend, fetchJob } from '../api/client';
 import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
-import type { JobResultData } from '../types/docs';
+import type { JobProgress, JobResultData } from '../types/docs';
+import { normalizeJobResult } from '../types/docs';
 
 export type AnalyzePhase = 'idle' | 'processing' | 'done' | 'error';
 
@@ -10,10 +11,24 @@ export interface AnalyzeState {
   jobId?: string;
   repoUrl?: string;
   branch?: string;
+  progress?: JobProgress;
   result?: JobResultData;
   error?: unknown;
   /** Giữ tương thích type với giao diện HomePage */
   usingMock: boolean;
+}
+
+function extractJobErrorMessage(errField: unknown): string {
+  if (typeof errField === 'string') {
+    return errField;
+  }
+  if (errField && typeof errField === 'object' && 'message' in errField) {
+    const msg = (errField as { message?: unknown }).message;
+    if (typeof msg === 'string') {
+      return msg;
+    }
+  }
+  return '';
 }
 
 const POLL_INTERVAL_MS = 1500;
@@ -65,7 +80,7 @@ export function useAnalyzeJob() {
     try {
       const analyzed = await analyzeViaBackend(repoUrl, branch, signal);
       if (analyzed.status === 'done') {
-        const result = analyzed as JobResultData;
+        const result = normalizeJobResult(analyzed as JobResultData);
         setState({
           phase: 'done',
           jobId: analyzed.job_id,
@@ -76,12 +91,16 @@ export function useAnalyzeJob() {
         });
         return;
       }
+      if (analyzed.status === 'failed' || analyzed.status === 'error') {
+        throw new ApiError('job_failed', extractJobErrorMessage(analyzed.error));
+      }
 
       setState({
         phase: 'processing',
         jobId: analyzed.job_id,
         repoUrl,
         branch,
+        progress: analyzed.progress,
         usingMock: false,
       });
 
@@ -90,7 +109,7 @@ export function useAnalyzeJob() {
         const job = await fetchJob(analyzed.job_id, signal);
 
         if (job.status === 'done') {
-          const result = job as JobResultData;
+          const result = normalizeJobResult(job as JobResultData);
           setState({
             phase: 'done',
             jobId: job.job_id,
@@ -102,7 +121,13 @@ export function useAnalyzeJob() {
           return;
         }
         if (job.status === 'failed' || job.status === 'error') {
-          throw new ApiError('job_failed', job.error ?? '');
+          throw new ApiError('job_failed', extractJobErrorMessage(job.error));
+        }
+        if (job.progress) {
+          setState((prev) => ({
+            ...prev,
+            progress: job.progress,
+          }));
         }
         if (Date.now() > deadline) {
           throw new ApiError('timeout', 'Quá thời gian chờ.');

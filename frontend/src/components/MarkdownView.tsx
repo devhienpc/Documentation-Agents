@@ -1,4 +1,5 @@
-import { Children, Fragment, memo, type ReactNode } from 'react';
+import { Children, Fragment, memo, useMemo, type ReactNode } from 'react';
+import DOMPurify from 'dompurify';
 import ReactMarkdown from 'react-markdown';
 import MermaidView from './MermaidView';
 import {
@@ -15,8 +16,8 @@ export interface MarkdownViewProps {
   content: string;
   /** Bảng thông số specs từ JSON (giữ nguyên thứ tự key gốc, không sắp xếp) */
   specs?: DocumentSpecs;
-  /** Sơ đồ Mermaid tách riêng (nếu dữ liệu trả về qua trường mermaid_diagram) */
-  mermaidDiagram?: string;
+  /** Sơ đồ Mermaid tách riêng (nếu dữ liệu trả về qua trường mermaid_diagram hoặc mermaidDiagram) */
+  mermaidDiagram?: string | null;
   /** Bản đồ code_map để truyền xuống MermaidView ánh xạ node_id */
   codeMap?: CodeMapNode[];
   /** Hàm mở trình xem code dùng chung openCode(file_path, start_line, end_line) */
@@ -89,8 +90,9 @@ const MarkdownView = memo(function MarkdownView({
 }: MarkdownViewProps) {
   // Giữ đúng thứ tự gốc từ JSON, không sắp xếp theo bảng chữ cái
   const orderedSpecs = normalizeSpecs(specs);
+  const sanitizedContent = useMemo(() => DOMPurify.sanitize(content), [content]);
   const trimmedStandaloneMermaid = mermaidDiagram?.trim() ?? '';
-  const hasEmbeddedMermaid = /```mermaid\b/i.test(content);
+  const hasEmbeddedMermaid = /```mermaid\b/i.test(sanitizedContent);
 
   const articleNode = (
     <article className="markdown-article">
@@ -144,7 +146,7 @@ const MarkdownView = memo(function MarkdownView({
           },
         }}
       >
-        {content}
+        {sanitizedContent}
       </ReactMarkdown>
 
       {trimmedStandaloneMermaid && !hasEmbeddedMermaid && (
@@ -189,7 +191,10 @@ const MarkdownView = memo(function MarkdownView({
                   <th scope="row" className="specs-key-cell">
                     {spec.key}
                   </th>
-                  <td className="specs-value-cell">{spec.value}</td>
+                  <td
+                    className="specs-value-cell"
+                    dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(spec.value) }}
+                  />
                 </tr>
               ))}
             </tbody>

@@ -87,7 +87,7 @@ export default function RegisterPage() {
     }
 
     if (trimmedPass.length < 8 || !/^(?=.*[A-Za-z])(?=.*\d).+$/.test(trimmedPass)) {
-      setErrorMessage('Mật khẩu phải từ 8 ký tự trở lên và chứa ít nhất 1 chữ cái và 1 chữ số.');
+      setErrorMessage('Mật khẩu phải từ 8 ký tự trở lên, gồm ít nhất 1 chữ cái và 1 chữ số.');
       return;
     }
 

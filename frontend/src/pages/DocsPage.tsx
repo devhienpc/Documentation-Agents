@@ -1,4 +1,5 @@
 import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import DOMPurify from 'dompurify';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { apiFetch } from '../api/client';
 import { fetchCodeSnippet } from '../api/codeApi';
@@ -10,6 +11,7 @@ import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import { useOptionalAuth } from '../context/AuthContext';
 import { MOCK_LARGE_JOB_RESULT, getMockSourceCode } from '../data/mockDocsData';
 import {
+  normalizeJobResult,
   normalizeSpecs,
   type CodeMapNode,
   type JobResultData,
@@ -161,15 +163,16 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
     setLoadError(null);
     setIsFetching(true);
     apiFetch<JobResultData>(docsEndpoint)
-      .then((data) => {
-        if (!cancelled && data && Array.isArray(data.documents) && data.documents.length > 0) {
+      .then((rawData) => {
+        if (!cancelled && rawData && Array.isArray(rawData.documents) && rawData.documents.length > 0) {
+          const data = normalizeJobResult(rawData);
           setJobData(data);
           setSelectedDocId(data.documents[0].doc_id);
           if (!routeProjectId) {
             analyzeCtx?.setExternalResult(data);
           }
-        } else if (!cancelled && data && (!Array.isArray(data.documents) || data.documents.length === 0)) {
-          setJobData(data);
+        } else if (!cancelled && rawData && (!Array.isArray(rawData.documents) || rawData.documents.length === 0)) {
+          setJobData(normalizeJobResult(rawData));
           setSelectedDocId('');
         }
       })
@@ -423,9 +426,8 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
               <dd
                 className={`specs-card-value${isApiPathValue(spec.value) ? ' is-mono' : ''
                   }`}
-              >
-                {spec.value}
-              </dd>
+                dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(spec.value) }}
+              />
             </div>
           ))}
         </dl>
@@ -554,6 +556,7 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                 selectedDocId={activeDoc?.doc_id}
                 onSelect={handleSelectDoc}
                 collapseAllToken={collapseToken}
+                forceExpandAll={Boolean(normalizedQuery)}
               />
             </div>
           </section>
@@ -772,7 +775,9 @@ export default function DocsPage({ openCode, initialData: initialDataProp }: Doc
                   <MarkdownView
                     content={articleMarkdown}
                     specs={activeDoc.specs}
-                    mermaidDiagram={activeDoc.mermaid_diagram}
+                    mermaidDiagram={
+                      activeDoc.mermaid_diagram ?? activeDoc.mermaidDiagram ?? undefined
+                    }
                     codeMap={stableCodeMap}
                     openCode={handleOpenCode}
                     hideSpecs

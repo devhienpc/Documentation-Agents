@@ -44,9 +44,20 @@ export interface DocumentData {
   title: string;
   path: string;
   markdown: string;
-  mermaid_diagram?: string;
+  mermaid_diagram?: string | null;
+  mermaidDiagram?: string | null;
   source_node_ids: string[];
   specs: DocumentSpecs;
+}
+
+/**
+ * Tiến độ phân tích trả về từ backend (nếu có).
+ */
+export interface JobProgress {
+  percent?: number;
+  stage?: string;
+  message?: string;
+  elapsed_seconds?: number;
 }
 
 /**
@@ -58,8 +69,35 @@ export interface JobResultData {
   commit_sha: string;
   repo_url?: string;
   branch?: string;
+  progress?: JobProgress;
   code_map: CodeMapNode[];
   documents: DocumentData[];
+}
+
+/**
+ * Chuẩn hóa tài liệu: đồng bộ `mermaidDiagram` (camelCase từ /api/docs/{docId})
+ * về `mermaid_diagram` (snake_case), trả về undefined nếu null/rỗng/khoảng trắng.
+ */
+export function normalizeDocumentData(doc: DocumentData): DocumentData {
+  const rawMermaid = doc.mermaid_diagram ?? doc.mermaidDiagram ?? '';
+  const trimmedMermaid = typeof rawMermaid === 'string' ? rawMermaid.trim() : '';
+  return {
+    ...doc,
+    mermaid_diagram: trimmedMermaid || undefined,
+  };
+}
+
+/**
+ * Chuẩn hóa JobResultData trả về từ API.
+ */
+export function normalizeJobResult(data: JobResultData): JobResultData {
+  return {
+    ...data,
+    code_map: Array.isArray(data.code_map) ? data.code_map : [],
+    documents: Array.isArray(data.documents)
+      ? data.documents.map(normalizeDocumentData)
+      : [],
+  };
 }
 
 /**
