@@ -38,6 +38,7 @@ export interface ChatApiResult {
   toolCallsCount?: number;
   promptVersion?: string;
   model?: string;
+  tokensUsed?: number;
 }
 
 interface RawChatResponse {
@@ -54,6 +55,7 @@ interface RawChatResponse {
   promptVersion?: unknown;
   prompt_version?: unknown;
   model?: unknown;
+  tokensUsed?: unknown;
 }
 
 function deduplicateCitations(items: unknown): ParsedCitation[] {
@@ -211,6 +213,8 @@ export async function sendChatMessage({
         ? raw.prompt_version
         : undefined;
   const model = typeof raw?.model === 'string' ? raw.model : undefined;
+  const tokensUsed =
+    typeof raw?.tokensUsed === 'number' && raw.tokensUsed >= 0 ? raw.tokensUsed : undefined;
 
   const found = typeof raw?.found === 'boolean' ? raw.found : true;
   if (!found) {
@@ -221,6 +225,7 @@ export async function sendChatMessage({
     };
     if (warning) notFoundResult.warning = warning;
     if (toolCallsCount !== undefined) notFoundResult.toolCallsCount = toolCallsCount;
+    if (tokensUsed !== undefined) notFoundResult.tokensUsed = tokensUsed;
     return notFoundResult;
   }
 
@@ -254,6 +259,7 @@ export async function sendChatMessage({
   if (toolCallsCount !== undefined) result.toolCallsCount = toolCallsCount;
   if (promptVersion) result.promptVersion = promptVersion;
   if (model) result.model = model;
+  if (tokensUsed !== undefined) result.tokensUsed = tokensUsed;
 
   return result;
 }

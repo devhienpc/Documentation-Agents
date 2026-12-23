@@ -1,6 +1,218 @@
-[
-  {
-    "id": "q1",
-    "expected_answer": "TODO: Đáp án chuẩn để đối chiếu khi đánh giá RAG/LLM"
-  }
-]
+{
+  "repo_url": "https://github.com/LeMinhSang2k5/TodoAppCloud",
+  "commit_sha": "58629bb3d8713716511c1c59263c3f8c86816474",
+  "source_artifact": "mock-2.1/result_1.json",
+  "verified_date": "2026-12-23",
+  "verified_by": "Vân (đối chiếu trực tiếp mã nguồn TodoAppCloud@58629bb và kết quả phân tích 2.1)",
+  "answers": [
+    {
+      "id": "q01",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/auth.js:55-81"],
+      "expected_answer": "Endpoint đăng nhập là `POST /api/auth/login` (router.post(\"/login\", ...)), nhận gmail/email và password, kiểm tra database, đối chiếu mật khẩu qua `user.comparePassword(password)` và cấp JWT bằng `signToken(user._id)` [server/routes/auth.js:55-81]."
+    },
+    {
+      "id": "q02",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/middleware/auth.js:5-19"],
+      "expected_answer": "Hệ thống xác thực API bằng JWT Bearer token trong header `Authorization: Bearer <token>`. Middleware `requireAuth` tách token sau tiền tố `Bearer `, xác minh bằng `jwt.verify(token, JWT_SECRET)` và gắn `req.user = { id: payload.userId }` [server/middleware/auth.js:5-19]."
+    },
+    {
+      "id": "q03",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/auth.js:55-81"],
+      "expected_answer": "API `POST /api/auth/login` nằm trong tài liệu `POST /api/auth/login` (`doc_fn_server_routes_auth_post_api_auth_login`, đường dẫn `functions/server/routes/auth.js/POST_api_auth_login.md`), tương ứng hàm xử lý tại [server/routes/auth.js:55-81]."
+    },
+    {
+      "id": "q04",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/settings.js:12-23"],
+      "expected_answer": "Endpoint lấy thông tin hồ sơ và cài đặt người dùng hiện tại là `GET /api/settings`, truy vấn `User.findById(req.user.id)` và trả về `{ settings, user: { _id, name, email } }` [server/routes/settings.js:12-23]."
+    },
+    {
+      "id": "q05",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/auth.js:9-11"],
+      "expected_answer": "Hàm `signToken(userId)` ký JWT bằng `jwt.sign({ userId: String(userId) }, JWT_SECRET, { expiresIn: \"7d\" })`, nên thời hạn hết hạn của token là 7 ngày (`7d`) [server/routes/auth.js:9-11]."
+    },
+    {
+      "id": "q06",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/middleware/auth.js:5-19"],
+      "expected_answer": "Hệ thống dùng JWT Bearer token, không dùng session cookie. Middleware `requireAuth` kiểm tra header `Authorization` bắt đầu bằng `Bearer ` và xác thực token bằng `jwt.verify` [server/middleware/auth.js:5-19]."
+    },
+    {
+      "id": "q07",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/settings.js:12-23"],
+      "expected_answer": "Route `GET /api/settings` trả về JSON gồm `settings` (đã hợp nhất với mặc định qua `mergeSettings(user.settings)`) và đối tượng `user` chứa `_id`, `name`, `email` [server/routes/settings.js:12-23]."
+    },
+    {
+      "id": "q08",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/settings.js:51-86"],
+      "expected_answer": "Endpoint là `PATCH /api/settings/account`. Khi có `newPassword`, hệ thống bắt buộc truyền `currentPassword` (400 nếu thiếu), đối chiếu bằng `user.comparePassword(currentPassword)` (401 nếu sai), và yêu cầu `newPassword.length >= 6` (400 nếu ngắn hơn 6 ký tự) [server/routes/settings.js:51-86]."
+    },
+    {
+      "id": "q09",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/auth.js:55-81"],
+      "expected_answer": "Endpoint `/api/auth/login` sử dụng phương thức HTTP `POST` (`router.post(\"/login\", ...)`) [server/routes/auth.js:55-81]."
+    },
+    {
+      "id": "q10",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/settings.js:88-110"],
+      "expected_answer": "Endpoint xuất sao lưu là `GET /api/settings/export`, trả về file JSON đính kèm tên `taskflow-backup.json` chứa `exportedAt`, `tasks`, `projects` và `folders` của người dùng hiện tại [server/routes/settings.js:88-110]."
+    },
+    {
+      "id": "q11",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "server/routes/settings.js:12-23",
+        "src/hooks/useSettings.js:12-26"
+      ],
+      "expected_answer": "Sau khi đăng nhập, backend cung cấp endpoint `GET /api/settings` để trả về thông tin người dùng (`_id`, `name`, `email`) và cài đặt [server/routes/settings.js:12-23]. Ở frontend, hook `useSettings` gọi `api.get(\"/settings\")` trong hàm `reload` để tải thông tin tài khoản và cài đặt [src/hooks/useSettings.js:12-26]."
+    },
+    {
+      "id": "q12",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "server/routes/auth.js:55-81",
+        "server/models/User.js:20-22",
+        "server/routes/auth.js:9-11",
+        "server/middleware/auth.js:5-19"
+      ],
+      "expected_answer": "Luồng xác thực bắt đầu tại `POST /api/auth/login` [server/routes/auth.js:55-81], kiểm tra mật khẩu bằng `userSchema.methods.comparePassword` dùng `bcrypt.compare` [server/models/User.js:20-22], tạo JWT token qua `signToken` [server/routes/auth.js:9-11], và các API được bảo vệ kiểm tra Bearer token bằng middleware `requireAuth` [server/middleware/auth.js:5-19]."
+    },
+    {
+      "id": "q13",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "server/routes/settings.js:12-23",
+        "server/middleware/auth.js:5-19",
+        "server/constants/defaultSettings.js:61-71"
+      ],
+      "expected_answer": "Router settings áp dụng middleware `requireAuth` để xác thực JWT Bearer token [server/middleware/auth.js:5-19]. Sau đó handler `GET /api/settings` tìm người dùng theo `req.user.id` và gọi `mergeSettings(user.settings)` [server/routes/settings.js:12-23] để hợp nhất với `DEFAULT_SETTINGS` [server/constants/defaultSettings.js:61-71]."
+    },
+    {
+      "id": "q14",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/components/auth/AuthGate.jsx:146-159",
+        "src/api/client.js:43-46",
+        "src/api/client.js:8-34"
+      ],
+      "expected_answer": "Khi đăng nhập thành công trong `AuthGate.handleLogin`, frontend gọi `saveAuth(data)` [src/components/auth/AuthGate.jsx:146-159] để lưu `token` và `user` vào `localStorage` [src/api/client.js:43-46]. Mọi request sau đó đi qua hàm `request`, tự động đọc token bằng `getToken()` và gắn header `Authorization: Bearer ${token}` [src/api/client.js:8-34]."
+    },
+    {
+      "id": "q15",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "server/routes/auth.js:55-81",
+        "server/routes/settings.js:12-23",
+        "server/routes/settings.js:51-86"
+      ],
+      "expected_answer": "Hệ thống có endpoint đăng nhập `POST /api/auth/login` [server/routes/auth.js:55-81], endpoint xem hồ sơ và cài đặt `GET /api/settings` [server/routes/settings.js:12-23], và endpoint cập nhật thông tin tài khoản/đổi mật khẩu `PATCH /api/settings/account` [server/routes/settings.js:51-86]."
+    },
+    {
+      "id": "q16",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "server/routes/auth.js:55-81",
+        "server/middleware/auth.js:5-19",
+        "server/routes/settings.js:12-23",
+        "server/routes/settings.js:51-86"
+      ],
+      "expected_answer": "Bearer token cấp tại `POST /api/auth/login` [server/routes/auth.js:55-81] được kiểm tra bởi middleware `requireAuth` [server/middleware/auth.js:5-19] và dùng để xác thực các API hồ sơ/cài đặt gồm `GET /api/settings` [server/routes/settings.js:12-23] và `PATCH /api/settings/account` [server/routes/settings.js:51-86]."
+    },
+    {
+      "id": "q17",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/hooks/useTasks.js:28-32",
+        "src/api/client.js:8-34",
+        "server/routes/tasks.js:20-55",
+        "server/middleware/auth.js:5-19"
+      ],
+      "expected_answer": "Ở frontend, `useTasks.addTask` gọi `api.post(\"/tasks\", taskData)` [src/hooks/useTasks.js:28-32], đi qua `request` để gắn header `Authorization: Bearer <token>` [src/api/client.js:8-34]. Ở backend, router tasks kiểm tra token qua `requireAuth` [server/middleware/auth.js:5-19] rồi `POST /api/tasks` kiểm tra `title`, đối chiếu `projectId` và tạo task mới [server/routes/tasks.js:20-55]."
+    },
+    {
+      "id": "q18",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/hooks/useSettings.js:49-64",
+        "server/routes/settings.js:51-86",
+        "server/models/User.js:20-22"
+      ],
+      "expected_answer": "Ở frontend, `useSettings.saveAccount` gọi `api.patch(\"/settings/account\", payload)` và cập nhật `localStorage` qua `saveAuth` [src/hooks/useSettings.js:49-64]. Backend xử lý tại `PATCH /api/settings/account` [server/routes/settings.js:51-86] và đối chiếu mật khẩu hiện tại bằng `userSchema.methods.comparePassword` (`bcrypt.compare`) [server/models/User.js:20-22]."
+    },
+    {
+      "id": "q19",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q20",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q21",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q22",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q23",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q24",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q25",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    }
+  ]
+}
