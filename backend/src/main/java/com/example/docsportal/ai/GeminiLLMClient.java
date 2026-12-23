@@ -19,6 +19,8 @@ public class GeminiLLMClient implements LLMClient {
 
     private static final Logger log = LoggerFactory.getLogger(GeminiLLMClient.class);
     public static final String DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+    public static final int MAX_RETRIES = 2;
+    private static final int MAX_ATTEMPTS = MAX_RETRIES + 1;
     private static final String PLACEHOLDER_API_KEY = "your-llm-api-key-here";
 
     private final RestClient restClient;
@@ -59,6 +61,11 @@ public class GeminiLLMClient implements LLMClient {
 
     @Override
     public String chat(String systemPrompt, String userMessage) {
+        return chatWithUsage(systemPrompt, userMessage).text();
+    }
+
+    @Override
+    public ChatResult chatWithUsage(String systemPrompt, String userMessage) {
         if (apiKey.isBlank() || PLACEHOLDER_API_KEY.equalsIgnoreCase(apiKey)) {
             throw new IllegalStateException(
                     "Chưa cấu hình Gemini API Key hợp lệ: hãy mở file .env, điền khóa Gemini thật vào LLM_API_KEY rồi khởi động lại Backend."
@@ -75,7 +82,7 @@ public class GeminiLLMClient implements LLMClient {
         );
 
         String raw = null;
-        for (int attempt = 1; attempt <= 4; attempt++) {
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
                 raw = restClient.post()
                         .uri("/models/{model}:generateContent", model)
@@ -87,12 +94,13 @@ public class GeminiLLMClient implements LLMClient {
                 break;
             } catch (RestClientResponseException e) {
                 int code = e.getStatusCode().value();
-                if ((code == 429 || code == 503) && attempt < 4) {
+                if ((code == 429 || code == 503) && attempt < MAX_ATTEMPTS) {
                     try {
                         Thread.sleep(15000L * attempt);
                         continue;
                     } catch (InterruptedException ie) {
                         Thread.currentThread().interrupt();
+                        throw new IllegalStateException("Đã dừng chờ retry Gemini API do thread bị interrupt.", ie);
                     }
                 }
                 throw new IllegalStateException(
@@ -103,9 +111,15 @@ public class GeminiLLMClient implements LLMClient {
 
         try {
             JsonNode root = objectMapper.readTree(raw);
-            return root.path("candidates").path(0)
+            String text = root.path("candidates").path(0)
                     .path("content").path("parts").path(0)
                     .path("text").asText("");
+            JsonNode usage = root.path("usageMetadata");
+            return new ChatResult(text, new UsageMetadata(
+                    usage.path("promptTokenCount").asInt(0),
+                    usage.path("candidatesTokenCount").asInt(0),
+                    usage.path("totalTokenCount").asInt(0)
+            ));
         } catch (Exception e) {
             throw new IllegalStateException("Lỗi đọc phản hồi Gemini: " + raw, e);
         }

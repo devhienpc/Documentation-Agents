@@ -33,10 +33,10 @@ public class ChatAgentService {
 
     public static final String PROMPT_VERSION = "v1";
     public static final String PROMPT_PATH = "prompts/v1.md";
-    public static final String DEFAULT_PROMPT_VERSION = "v2";
+    public static final String DEFAULT_PROMPT_VERSION = "v3";
     public static final int MAX_TOOL_CALLS = 5;
     public static final int MAX_VERIFY_ROUNDS = 2;
-    private static final int MAX_LLM_STEPS = MAX_TOOL_CALLS + MAX_VERIFY_ROUNDS + 6;
+    private static final int MAX_LLM_STEPS = MAX_TOOL_CALLS + MAX_VERIFY_ROUNDS + 3;
     private static final int MAX_TOOL_RESULT_CHARS = 6000;
     public static final String UNVERIFIED_WARNING = "Cảnh báo: trích dẫn chưa xác minh";
     public static final String NOT_FOUND_MSG = "Không tìm thấy chức năng này trong mã nguồn dự án";
@@ -61,10 +61,28 @@ public class ChatAgentService {
             @JsonProperty("promptVersion") String promptVersion,
             @JsonProperty("model") String model,
             @JsonProperty("toolCallsCount") int toolCallsCount,
-            @JsonProperty("unverifiedCitationsRemoved") int unverifiedCitationsRemoved
+            @JsonProperty("unverifiedCitationsRemoved") int unverifiedCitationsRemoved,
+            @JsonProperty("tokensUsed") int tokensUsed
     ) {
+        public ChatResponse(String answer, List<Citation> citations, boolean found, String warning,
+                            String promptVersion, String model, int toolCallsCount,
+                            int unverifiedCitationsRemoved) {
+            this(answer, citations, found, warning, promptVersion, model, toolCallsCount,
+                    unverifiedCitationsRemoved, 0);
+        }
+
         public ChatResponse(String answer, List<Citation> citations, boolean found) {
-            this(answer, citations, found, null, null, null, 0, 0);
+            this(answer, citations, found, null, null, null, 0, 0, 0);
+        }
+    }
+
+    private static final class TokenCounter {
+        private int total;
+
+        void add(LLMClient.ChatResult result) {
+            if (result != null && result.usageMetadata() != null) {
+                total += result.usageMetadata().totalTokens();
+            }
         }
     }
 
@@ -127,7 +145,7 @@ public class ChatAgentService {
         return ask(projectId, null, commitSha, question);
     }
 
-    /** Mặc định dùng prompt v2. */
+    /** Mặc định dùng prompt v3. */
     public ChatResponse ask(Long projectId, String repoUrl, String commitSha, String question) {
         return ask(projectId, repoUrl, commitSha, question, DEFAULT_PROMPT_VERSION);
     }
@@ -137,8 +155,8 @@ public class ChatAgentService {
             return DEFAULT_PROMPT_VERSION;
         }
         String v = promptVersion.trim().toLowerCase();
-        if (!v.equals("v1") && !v.equals("v2")) {
-            throw new IllegalArgumentException("promptVersion chỉ hỗ trợ 'v1' hoặc 'v2'");
+        if (!v.equals("v1") && !v.equals("v2") && !v.equals("v3")) {
+            throw new IllegalArgumentException("promptVersion chỉ hỗ trợ 'v1', 'v2' hoặc 'v3'");
         }
         return v;
     }
@@ -150,28 +168,30 @@ public class ChatAgentService {
         }
         if (version.equals("v1")) {
             ChatResponse r = askV1(projectId, repoUrl, commitSha, question);
-            return new ChatResponse(r.answer(), r.citations(), r.found(), null, "v1", llmClient.modelName(), 0, 0);
+            return new ChatResponse(r.answer(), r.citations(), r.found(), r.warning(),
+                    "v1", llmClient.modelName(), r.toolCallsCount(), r.unverifiedCitationsRemoved(), r.tokensUsed());
         }
-        return askV2(projectId, resolveCommitSha(projectId, commitSha), question.trim());
+        return askWithTools(projectId, resolveCommitSha(projectId, commitSha), question.trim(), version);
     }
 
-    // ====================== Chat V2: vòng lặp tool + tự kiểm tra trích dẫn ======================
+    // ====================== Chat V2/V3: vòng lặp tool + tự kiểm tra trích dẫn ======================
 
     private record FinalAnswer(String answer, List<Citation> citations, boolean found) {}
 
-    private ChatResponse askV2(Long projectId, String commitSha, String question) {
+    private ChatResponse askWithTools(Long projectId, String commitSha, String question, String version) {
         if (indexingService != null && documentSource != null) {
             try {
                 if (retrieveDocs(projectId, commitSha, question).isEmpty()
                         && !documentSource.loadDocuments(projectId, commitSha).isEmpty()) {
-                    log.info("Chat V2: projectId={} (commit={}) chưa có vector trong Qdrant, tự động lập chỉ mục.", projectId, commitSha);
+                    log.info("Chat {}: projectId={} (commit={}) chưa có vector trong Qdrant, tự động lập chỉ mục.",
+                            version, projectId, commitSha);
                     indexingService.indexProject(projectId, commitSha);
                 }
             } catch (Exception e) {
-                log.debug("Bỏ qua kiểm tra auto-index trong Chat V2: {}", e.getMessage());
+                log.debug("Bỏ qua kiểm tra auto-index trong Chat {}: {}", version, e.getMessage());
             }
         }
-        String systemPrompt = readPromptFile("prompts/v2.md");
+        String systemPrompt = readPromptFile("prompts/" + version + ".md");
         StringBuilder convo = new StringBuilder();
         convo.append("THÔNG TIN PHIÊN: project_id=").append(projectId).append(", commit_sha=").append(commitSha).append("\n");
         convo.append("CÂU HỎI CỦA NGƯỜI DÙNG:\n").append(question).append("\n\n");
@@ -181,10 +201,13 @@ public class ChatAgentService {
 
         int toolCalls = 0;
         int verifyRounds = 0;
+        TokenCounter tokenCounter = new TokenCounter();
         FinalAnswer lastFinal = null;
 
         for (int step = 0; step < MAX_LLM_STEPS; step++) {
-            String raw = llmClient.chat(systemPrompt, convo.toString());
+            LLMClient.ChatResult chatResult = llmClient.chatWithUsage(systemPrompt, convo.toString());
+            tokenCounter.add(chatResult);
+            String raw = chatResult.text();
             JsonNode node;
             try {
                 node = parseJsonNode(raw);
@@ -218,7 +241,7 @@ public class ChatAgentService {
 
             FinalAnswer fa = readFinalAnswer(node);
             if (!fa.found()) {
-                return v2Response(NOT_FOUND_MSG, List.of(), false, null, toolCalls, 0);
+                return chatResponse(NOT_FOUND_MSG, List.of(), false, null, toolCalls, 0, version, tokenCounter);
             }
             if (fa.answer().isBlank() || looksLikeEmbeddedToolCall(fa.answer())) {
                 convo.append("\n[HỆ THỐNG] Trường answer rỗng hoặc chứa lệnh gọi tool. Hãy viết lại câu trả lời.\n");
@@ -230,7 +253,7 @@ public class ChatAgentService {
             boolean noCitation = fa.citations().isEmpty();
             if (report.invalid().isEmpty() && !noCitation) {
                 String enriched = ensureInlineCitationInAnswer(fa.answer(), fa.citations());
-                return v2Response(enriched, fa.citations(), true, null, toolCalls, 0);
+                return chatResponse(enriched, fa.citations(), true, null, toolCalls, 0, version, tokenCounter);
             }
             if (verifyRounds < MAX_VERIFY_ROUNDS) {
                 verifyRounds++;
@@ -250,17 +273,19 @@ public class ChatAgentService {
                 convo.append('\n');
                 continue;
             }
-            return dropUnverified(fa, report, toolCalls);
+            return dropUnverified(fa, report, toolCalls, version, tokenCounter);
         }
 
         if (lastFinal != null) {
-            return dropUnverified(lastFinal, citationVerifier.verifyAll(projectId, commitSha, lastFinal.citations()), toolCalls);
+            return dropUnverified(lastFinal, citationVerifier.verifyAll(projectId, commitSha, lastFinal.citations()),
+                    toolCalls, version, tokenCounter);
         }
         // Không có câu trả lời cuối hợp lệ: tuyệt đối không lộ JSON tool thô
-        return v2Response(NOT_FOUND_MSG, List.of(), false, UNVERIFIED_WARNING, toolCalls, 0);
+        return chatResponse(NOT_FOUND_MSG, List.of(), false, UNVERIFIED_WARNING, toolCalls, 0, version, tokenCounter);
     }
 
-    private ChatResponse dropUnverified(FinalAnswer fa, CitationVerifier.Report report, int toolCalls) {
+    private ChatResponse dropUnverified(FinalAnswer fa, CitationVerifier.Report report, int toolCalls,
+                                        String version, TokenCounter tokenCounter) {
         String answer = fa.answer();
         for (CitationVerifier.Result r : report.invalid()) {
             Citation c = r.citation();
@@ -268,15 +293,18 @@ public class ChatAgentService {
                 answer = answer.replace("[" + c.filePath() + ":" + c.startLine() + "-" + c.endLine() + "]", "").trim();
             }
         }
-        return v2Response(answer, report.validCitations(), true, UNVERIFIED_WARNING, toolCalls, report.invalid().size());
+        return chatResponse(answer, report.validCitations(), true, UNVERIFIED_WARNING, toolCalls,
+                report.invalid().size(), version, tokenCounter);
     }
 
-    private ChatResponse v2Response(String answer, List<Citation> citations, boolean found, String warning,
-                                    int toolCalls, int removed) {
+    private ChatResponse chatResponse(String answer, List<Citation> citations, boolean found, String warning,
+                                      int toolCalls, int removed, String version, TokenCounter tokenCounter) {
         if (!found) {
-            return new ChatResponse(NOT_FOUND_MSG, List.of(), false, warning, "v2", llmClient.modelName(), toolCalls, removed);
+            return new ChatResponse(NOT_FOUND_MSG, List.of(), false, warning, version,
+                    llmClient.modelName(), toolCalls, removed, tokenCounter.total);
         }
-        return new ChatResponse(answer, List.copyOf(citations), true, warning, "v2", llmClient.modelName(), toolCalls, removed);
+        return new ChatResponse(answer, List.copyOf(citations), true, warning, version,
+                llmClient.modelName(), toolCalls, removed, tokenCounter.total);
     }
 
     private FinalAnswer readFinalAnswer(JsonNode node) {
@@ -350,8 +378,13 @@ public class ChatAgentService {
         String userPrompt = buildUserPrompt(cleanQuestion, searchResults != null ? searchResults : List.of(), directNodeHits);
 
         // 3. Gọi LLM, chặn trường hợp model trả nhầm lệnh gọi tool và chuẩn hóa JSON + citations
-        String rawResponse = llmClient.chat(systemPrompt, userPrompt);
-        return parseAndRepairJson(rawResponse, userPrompt);
+        TokenCounter tokenCounter = new TokenCounter();
+        LLMClient.ChatResult chatResult = llmClient.chatWithUsage(systemPrompt, userPrompt);
+        tokenCounter.add(chatResult);
+        ChatResponse parsed = parseAndRepairJson(chatResult.text(), userPrompt, tokenCounter);
+        return new ChatResponse(parsed.answer(), parsed.citations(), parsed.found(), parsed.warning(),
+                "v1", llmClient.modelName(), parsed.toolCallsCount(),
+                parsed.unverifiedCitationsRemoved(), tokenCounter.total);
     }
 
     private List<DocSearchService.DocSearchResult> retrieveDocs(Long projectId, String commitSha, String question) {
@@ -445,6 +478,10 @@ public class ChatAgentService {
     }
 
     ChatResponse parseAndRepairJson(String raw, String originalUserPrompt) {
+        return parseAndRepairJson(raw, originalUserPrompt, new TokenCounter());
+    }
+
+    private ChatResponse parseAndRepairJson(String raw, String originalUserPrompt, TokenCounter tokenCounter) {
         String current = raw;
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
@@ -494,19 +531,23 @@ public class ChatAgentService {
                 return new ChatResponse(enrichedAnswer, finalCitations, true);
             } catch (ToolCallRejectedException te) {
                 if (attempt == 0) {
-                    current = llmClient.chat(
+                    LLMClient.ChatResult repaired = llmClient.chatWithUsage(
                             "KHÔNG ĐƯỢC gọi tool (cấm trả về trường \"tool\"). Chỉ trả về DUY NHẤT JSON hợp lệ theo mẫu {\"answer\":\"Giải thích tiếng Việt kèm [file_path:start_line-end_line]\",\"citations\":[{\"file_path\":\"...\",\"start_line\":1,\"end_line\":2}],\"found\":true} hoặc {\"answer\":\"Không tìm thấy chức năng này trong mã nguồn dự án\",\"citations\":[],\"found\":false}.",
                             originalUserPrompt != null && !originalUserPrompt.isBlank()
                                     ? originalUserPrompt
                                     : "Hãy trả lời trực tiếp câu hỏi theo đúng mẫu JSON quy định, không gọi tool."
                     );
+                    tokenCounter.add(repaired);
+                    current = repaired.text();
                 }
             } catch (Exception e) {
                 if (attempt == 0) {
-                    current = llmClient.chat(
+                    LLMClient.ChatResult repaired = llmClient.chatWithUsage(
                             "Chỉ trả về duy nhất JSON hợp lệ theo mẫu {\"answer\":\"...\",\"citations\":[{\"file_path\":\"...\",\"start_line\":1,\"end_line\":2}],\"found\":true}",
                             "Chuỗi sau bị sai định dạng JSON. Hãy chuyển thành JSON hợp lệ theo mẫu {\"answer\":..., \"citations\":..., \"found\":...} (không trả về trường \"tool\"):\n" + current
                     );
+                    tokenCounter.add(repaired);
+                    current = repaired.text();
                 }
             }
         }

@@ -109,6 +109,25 @@ describe('sendChatMessage', () => {
     });
   });
 
+  it('preserves token usage from the chat response', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          found: true,
+          answer: 'Đã tra cứu [server/routes/auth.js:9-28].',
+          citations: [{ file_path: 'server/routes/auth.js', start_line: 9, end_line: 28 }],
+          tokensUsed: 42,
+        }),
+      })
+    );
+
+    const res = await sendChatMessage({ projectId: '1', question: 'Đăng nhập?' });
+    expect(res.tokensUsed).toBe(42);
+  });
+
   it('throws forbidden ApiError on HTTP 403 response', async () => {
     vi.stubGlobal(
       'fetch',

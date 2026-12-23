@@ -82,7 +82,7 @@ class ChatAgentServiceV2Test {
                 "{\"answer\":\"Hàm login trả về a [server/routes/auth.js:2-4].\",\"citations\":[\"server/routes/auth.js:2-4\"],\"found\":true}"
         ), calls));
 
-        ChatAgentService.ChatResponse r = s.ask(1L, null, SHA, "login ở đâu?");
+        ChatAgentService.ChatResponse r = s.ask(1L, null, SHA, "login ở đâu?", "v2");
         assertTrue(r.found());
         assertEquals("v2", r.promptVersion());
         assertEquals(2, r.toolCallsCount());
@@ -112,7 +112,7 @@ class ChatAgentServiceV2Test {
         ChatAgentService s = service(scripted(List.of(
                 "{\"answer\":\"A [server/routes/auth.js:2-4] B [x/y.js:1-2]\",\"citations\":[\"server/routes/auth.js:2-4\",\"x/y.js:1-2\"],\"found\":true}"
         ), calls));
-        ChatAgentService.ChatResponse r = s.ask(1L, null, SHA, "q");
+        ChatAgentService.ChatResponse r = s.ask(1L, null, SHA, "q", "v2");
         assertEquals(1, r.citations().size());
         assertEquals("server/routes/auth.js", r.citations().get(0).filePath());
         assertFalse(r.answer().contains("x/y.js"));
@@ -124,7 +124,7 @@ class ChatAgentServiceV2Test {
         ChatAgentService s = service(scripted(List.of(
                 "{\"answer\":\"Có VNPay ở file abc\",\"citations\":[\"a.js:1-2\"],\"found\":false}"
         ), new AtomicInteger()));
-        ChatAgentService.ChatResponse r = s.ask(1L, null, SHA, "VNPay ở đâu?");
+        ChatAgentService.ChatResponse r = s.ask(1L, null, SHA, "VNPay ở đâu?", "v2");
         assertFalse(r.found());
         assertEquals(ChatAgentService.NOT_FOUND_MSG, r.answer());
         assertTrue(r.citations().isEmpty());
@@ -136,7 +136,7 @@ class ChatAgentServiceV2Test {
         ChatAgentService s = service(scripted(List.of(
                 "{\"tool\":\"tim_trong_tai_lieu\",\"args\":{\"query\":\"x\"}}"
         ), calls));
-        ChatAgentService.ChatResponse r = s.ask(1L, null, SHA, "q");
+        ChatAgentService.ChatResponse r = s.ask(1L, null, SHA, "q", "v2");
         assertEquals(ChatAgentService.MAX_TOOL_CALLS, r.toolCallsCount());
         assertFalse(r.found());
         assertFalse(r.answer().contains("\"tool\""));
@@ -155,8 +155,9 @@ class ChatAgentServiceV2Test {
 
     @Test
     void promptVersionValidation() {
-        assertEquals("v2", ChatAgentService.normalizePromptVersion(null));
+        assertEquals("v3", ChatAgentService.normalizePromptVersion(null));
         assertEquals("v1", ChatAgentService.normalizePromptVersion("V1"));
+        assertEquals("v3", ChatAgentService.normalizePromptVersion("V3"));
         boolean threw = false;
         try {
             ChatAgentService.normalizePromptVersion("v9");
@@ -165,5 +166,67 @@ class ChatAgentServiceV2Test {
         }
         assertTrue(threw);
         new ArrayList<>();
+    }
+
+    @Test
+    void v3UsesPromptAndAccumulatesUsageMetadataAcrossCalls() {
+        AtomicInteger calls = new AtomicInteger();
+        LLMClient llm = new LLMClient() {
+            @Override
+            public String chat(String systemPrompt, String userMessage) {
+                throw new AssertionError("Service should use chatWithUsage");
+            }
+
+            @Override
+            public ChatResult chatWithUsage(String systemPrompt, String userMessage) {
+                assertTrue(systemPrompt.contains("System Prompt v3"));
+                String text = calls.getAndIncrement() == 0
+                        ? "{\"tool\":\"tim_trong_tai_lieu\",\"args\":{\"query\":\"login\"}}"
+                        : "{\"answer\":\"Login [server/routes/auth.js:2-4].\","
+                        + "\"citations\":[\"server/routes/auth.js:2-4\"],\"found\":true}";
+                return new ChatResult(text, new UsageMetadata(4, 3, 7));
+            }
+
+            @Override
+            public String modelName() {
+                return "mock-model";
+            }
+        };
+        ChatAgentService.ChatResponse response = service(llm).ask(1L, null, SHA, "login");
+        assertEquals("v3", response.promptVersion());
+        assertEquals("mock-model", response.model());
+        assertEquals(1, response.toolCallsCount());
+        assertEquals(14, response.tokensUsed());
+    }
+
+    @Test
+    void missingUsageMetadataDefaultsToZeroTokens() {
+        assertEquals(0, new LLMClient.ChatResult("answer", null).usageMetadata().totalTokens());
+        assertEquals(2, GeminiLLMClient.MAX_RETRIES);
+    }
+
+    @Test
+    void cliSummaryAggregatesAccuracyToolCallsAndTokens() {
+        List<ChatCliRunner.Row> rows = List.of(
+                new ChatCliRunner.Row("q01", "single_file", "Q1", "v3", "mock-model", 2, 1200,
+                        true, 1, 1, 0, true, null, "ok"),
+                new ChatCliRunner.Row("q11", "multi_file", "Q11", "v3", "mock-model", 3, 2100,
+                        true, 2, 2, 0, true, null, "ok"),
+                new ChatCliRunner.Row("q19", "trap", "Q19", "v3", "mock-model", 1, 600,
+                        false, 0, 0, 0, true, null, ChatAgentService.NOT_FOUND_MSG)
+        );
+        ChatCliRunner.Summary summary = ChatCliRunner.summarize("v3", rows);
+        assertEquals(1, summary.singleCorrect());
+        assertEquals(1, summary.singleTotal());
+        assertEquals(1, summary.multiCorrect());
+        assertEquals(1, summary.multiTotal());
+        assertEquals(3, summary.citValid());
+        assertEquals(3, summary.citTotal());
+        assertEquals(1, summary.trapCorrect());
+        assertEquals(1, summary.trapTotal());
+        assertEquals(6, summary.totalToolCalls());
+        assertEquals(2.0, summary.avgToolCalls(), 0.001);
+        assertEquals(3900, summary.totalTokens());
+        assertEquals(1300.0, summary.avgTokens(), 0.001);
     }
 }

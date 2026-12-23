@@ -10,7 +10,7 @@ import java.util.Map;
 /**
  * Bản cài đặt {@link VectorStore} trong bộ nhớ dùng cho unit test (không gọi mạng).
  */
-class InMemoryVectorStore implements VectorStore {
+public class InMemoryVectorStore implements VectorStore {
 
     private final Map<String, ChunkVector> store = new LinkedHashMap<>();
     private int dimension;

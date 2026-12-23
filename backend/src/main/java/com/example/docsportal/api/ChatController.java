@@ -81,7 +81,8 @@ public class ChatController {
             @JsonProperty("promptVersion") String promptVersion,
             @JsonProperty("model") String model,
             @JsonProperty("toolCallsCount") int toolCallsCount,
-            @JsonProperty("prompt_version") String promptVersionSnake
+            @JsonProperty("prompt_version") String promptVersionSnake,
+            @JsonProperty("tokensUsed") int tokensUsed
     ) {}
 
     @PostMapping("/projects/{id}/chat")
@@ -129,7 +130,8 @@ public class ChatController {
                 res.promptVersion(),
                 res.model(),
                 res.toolCallsCount(),
-                res.promptVersion()
+                res.promptVersion(),
+                res.tokensUsed()
         );
     }
 
