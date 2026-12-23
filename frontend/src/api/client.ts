@@ -102,12 +102,18 @@ export async function extractServerErrorMessage(response: Response): Promise<str
   return '';
 }
 
+export interface ApiFetchOptions extends RequestInit {
+  /** Không phát sự kiện banner 403 toàn cục khi màn hình gọi API đã tự hiển thị lỗi cục bộ */
+  suppressForbiddenBanner?: boolean;
+}
+
 export function handleHttpFailure(
   status: number,
   statusText: string,
   path: string,
   serverMsg: string,
-  retryAfterHeader?: string | null
+  retryAfterHeader?: string | null,
+  suppressForbiddenBanner = false
 ): never {
   if (status === 401) {
     if (path.includes('/auth/login')) {
@@ -142,7 +148,9 @@ export function handleHttpFailure(
 
   if (status === 403) {
     const msg = FORBIDDEN_MESSAGE;
-    notifyForbidden(serverMsg || msg, path);
+    if (!suppressForbiddenBanner) {
+      notifyForbidden(serverMsg || msg, path);
+    }
     throw new ApiError('forbidden', msg, 403);
   }
 
@@ -175,14 +183,15 @@ export function handleHttpFailure(
  * Hàm fetch dùng chung để gọi REST API tới backend Spring Boot.
  * Tự động gắn Bearer token và xử lý thống nhất lỗi 401/403/404.
  */
-export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
   return request<T>(BASE_URL, path, options);
 }
 
-async function request<T>(base: string, path: string, options: RequestInit): Promise<T> {
+async function request<T>(base: string, path: string, options: ApiFetchOptions): Promise<T> {
+  const { suppressForbiddenBanner = false, ...fetchOptions } = options;
   const isPublicAuth =
     path.includes('/auth/login') || path.includes('/auth/register');
-  const headers = buildAuthHeaders(options.headers, true);
+  const headers = buildAuthHeaders(fetchOptions.headers, true);
   if (isPublicAuth) {
     headers.delete('Authorization');
   }
@@ -190,7 +199,7 @@ async function request<T>(base: string, path: string, options: RequestInit): Pro
   let response: Response;
   try {
     response = await fetch(`${base}${path}`, {
-      ...options,
+      ...fetchOptions,
       headers,
     });
   } catch (err) {
@@ -207,7 +216,8 @@ async function request<T>(base: string, path: string, options: RequestInit): Pro
       response.statusText,
       path,
       serverMsg,
-      response.headers?.get?.('Retry-After')
+      response.headers?.get?.('Retry-After'),
+      suppressForbiddenBanner
     );
   }
 

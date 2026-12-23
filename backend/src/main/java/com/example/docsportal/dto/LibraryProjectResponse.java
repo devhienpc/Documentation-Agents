@@ -10,6 +10,7 @@ public record LibraryProjectResponse(
         @JsonProperty("display_name") String displayName,
         @JsonProperty("repo_url") String repoUrl,
         @JsonProperty("branch") String branch,
+        @JsonProperty("latest_commit_sha") String latestCommitSha,
         @JsonProperty("status") String status,
         @JsonProperty("updated_at") Instant updatedAt
 ) {}

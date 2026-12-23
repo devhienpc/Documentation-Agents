@@ -21,7 +21,7 @@ public class ProjectLibraryRepository {
 
     public List<LibraryProjectResponse> findReadyProjects() {
         String sql = """
-                SELECT id, name, display_name, repo_url, branch, status, updated_at
+                SELECT id, name, display_name, repo_url, branch, latest_commit_sha, status, updated_at
                 FROM projects
                 WHERE LOWER(status) = 'ready'
                 ORDER BY id DESC
@@ -31,7 +31,7 @@ public class ProjectLibraryRepository {
 
     public List<LibraryProjectResponse> findAllProjects() {
         String sql = """
-                SELECT id, name, display_name, repo_url, branch, status, updated_at
+                SELECT id, name, display_name, repo_url, branch, latest_commit_sha, status, updated_at
                 FROM projects
                 ORDER BY id DESC
                 """;
@@ -40,7 +40,7 @@ public class ProjectLibraryRepository {
 
     public List<LibraryProjectResponse> findProjectsByStatus(String status) {
         String sql = """
-                SELECT id, name, display_name, repo_url, branch, status, updated_at
+                SELECT id, name, display_name, repo_url, branch, latest_commit_sha, status, updated_at
                 FROM projects
                 WHERE LOWER(status) = LOWER(?)
                 ORDER BY id DESC
@@ -70,6 +70,7 @@ public class ProjectLibraryRepository {
                 rs.getString("display_name"),
                 rs.getString("repo_url"),
                 rs.getString("branch"),
+                rs.getString("latest_commit_sha"),
                 rs.getString("status"),
                 updatedAt
         );

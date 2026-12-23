@@ -24,7 +24,16 @@ function mapProjectItem(raw: Record<string, unknown>): LibraryProject | null {
   const name = String(raw.display_name ?? raw.displayName ?? raw.name ?? `Dự án #${projectId}`);
   const repoUrl = String(raw.repo_url ?? raw.repoUrl ?? '');
   const branch = String(raw.branch ?? 'main');
-  const commitSha = String(raw.commit_sha ?? raw.commitSha ?? raw.latestCommitSha ?? raw.latest_commit_sha ?? '');
+  const commitSha = String(
+    raw.commit_sha ??
+      raw.commitSha ??
+      raw.latest_commit_sha ??
+      raw.latestCommitSha ??
+      raw.commit ??
+      raw.last_commit ??
+      raw.lastCommit ??
+      ''
+  ).trim();
   const analyzedAt = String(raw.analyzed_at ?? raw.analyzedAt ?? raw.updated_at ?? raw.updatedAt ?? '');
   const totalDocs = Number(raw.total_docs ?? raw.totalDocs ?? 0);
   const staleCount = Number(raw.stale_count ?? raw.staleCount ?? 0);
@@ -114,5 +123,6 @@ export async function deleteLibraryProject(
   }
   await apiFetch<void>(`/api/projects/${encodeURIComponent(projectId)}`, {
     method: 'DELETE',
+    suppressForbiddenBanner: true,
   });
 }
