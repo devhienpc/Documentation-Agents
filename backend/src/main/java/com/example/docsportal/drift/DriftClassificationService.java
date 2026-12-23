@@ -116,6 +116,40 @@ public class DriftClassificationService {
                 }
             });
         }
+        if ("minor".equals(result.status().jsonValue())
+                || "minor_drift".equals(result.status().jsonValue())) {
+
+            List<String> noticeIds = result.affectedDocIds();
+
+            if (noticeIds == null || noticeIds.isEmpty()) {
+                noticeIds = analysis.affectedDocIds().stream()
+                        .filter(candidateIds::contains)
+                        .filter(id -> !"doc_overview".equals(id))
+                        .distinct()
+                        .toList();
+            }
+
+            if (noticeIds.isEmpty()) {
+                noticeIds = candidateIds.stream()
+                        .filter(id -> !"doc_overview".equals(id))
+                        .distinct()
+                        .toList();
+            }
+
+            if (!noticeIds.isEmpty()) {
+                alertService.saveClassification(
+                        analysis.projectId(),
+                        analysis.baseCommitSha(),
+                        analysis.headCommitSha(),
+                        candidateIds,
+                        new DriftClassificationResult(
+                                "minor",
+                                noticeIds,
+                                result.reason()
+                        )
+                );
+            }
+        }
 
         return result;
     }

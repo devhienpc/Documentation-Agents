@@ -117,8 +117,9 @@ public class DriftRefreshService {
                 SELECT COUNT(*)
                 FROM drift_alerts
                 WHERE project_id = ?
-                  AND status = 'OPEN'
-                  AND id <> ?
+                   AND status = 'OPEN'
+                   AND severity = 'MAJOR_DRIFT'
+                   AND id <> ?
                 """,
                 Integer.class,
                 projectId,

@@ -329,6 +329,10 @@ export default function DriftPage() {
                         <span aria-hidden="true">✓</span>
                         <span>Hoàn tất · Đã cập nhật</span>
                       </div>
+                    ) : !isMajor ? (
+                      <span style={{ color: '#ca8a04' }}>
+                        Thay đổi nhỏ — Không cần cập nhật
+                      </span>
                     ) : canUpdateDrift ? (
                       <button
                         type="button"
