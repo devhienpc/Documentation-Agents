@@ -34,8 +34,23 @@ public class IngestionService {
         this.projectService = projectService;
     }
 
+    public record IngestionStats(
+            Long projectId,
+            int documentsCount,
+            int nodesCount,
+            int totalCalls,
+            int unresolvedCalls,
+            int specsCount
+    ) {
+    }
+
     @Transactional
     public Long ingest(String repoUrl, String projectName, JobResult result) {
+        return ingestWithStats(repoUrl, projectName, result).projectId();
+    }
+
+    @Transactional
+    public IngestionStats ingestWithStats(String repoUrl, String projectName, JobResult result) {
         if (result == null) {
             throw new IllegalArgumentException("JobResultDto không được null");
         }
@@ -52,7 +67,14 @@ public class IngestionService {
 
         saveDriftSnapshots(projectId, result);
 
-        return projectId;
+        int docsCount = result.documents() != null ? result.documents().size() : 0;
+        int specsCount = result.documents() != null
+                ? result.documents().stream().mapToInt(d -> d.specs() != null ? d.specs().size() : 0).sum()
+                : 0;
+        int totalCalls = result.codeMap() != null
+                ? result.codeMap().stream().mapToInt(n -> n.calls() != null ? n.calls().size() : 0).sum()
+                : 0;
+        return new IngestionStats(projectId, docsCount, nodeIdToPk.size(), totalCalls, 0, specsCount);
     }
 
     private Map<String, Long> upsertCodeMapNodes(Long projectId, List<CodeMapNode> nodes) {
