@@ -51,11 +51,17 @@ public class IngestionService {
 
     @Transactional
     public IngestionStats ingestWithStats(String repoUrl, String projectName, JobResult result) {
+        return ingestWithStats(repoUrl, projectName, result, "main");
+    }
+
+    @Transactional
+    public IngestionStats ingestWithStats(String repoUrl, String projectName, JobResult result, String branch) {
         if (result == null) {
             throw new IllegalArgumentException("JobResultDto không được null");
         }
 
-        Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName);
+        String effectiveBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
+        Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName, effectiveBranch, null);
 
         String jobStatus = (result.status() != null && !result.status().isBlank()) ? result.status() : "done";
         ingestionRepository.upsertAnalysisJob(projectId, result.jobId(), result.commitSha(), jobStatus);

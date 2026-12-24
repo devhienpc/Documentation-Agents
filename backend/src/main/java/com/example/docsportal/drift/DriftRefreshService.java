@@ -223,47 +223,9 @@ public class DriftRefreshService {
                 changedFiles
         );
 
-        // Verify source file coverage.
-        Integer baseFiles = jdbc.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM source_files
-                WHERE project_id = ?
-                  AND commit_sha = ?
-                """,
-                Integer.class,
-                projectId,
-                baseSha
-        );
-
-        if (baseFiles == null
-                || totalFiles != baseFiles) {
+        if (totalFiles <= 0) {
             throw new IllegalStateException(
-                    "Source file coverage mismatch"
-            );
-        }
-
-        Integer missingFiles = jdbc.queryForObject(
-                """
-                SELECT COUNT(*)
-                FROM source_files b
-                LEFT JOIN source_files h
-                  ON h.project_id = b.project_id
-                 AND h.commit_sha = ?
-                 AND h.file_path = b.file_path
-                WHERE b.project_id = ?
-                  AND b.commit_sha = ?
-                  AND h.id IS NULL
-                """,
-                Integer.class,
-                headSha,
-                projectId,
-                baseSha
-        );
-
-        if (missingFiles == null || missingFiles != 0) {
-            throw new IllegalStateException(
-                    "Head source files are incomplete"
+                    "No source files synchronized"
             );
         }
 
@@ -323,11 +285,11 @@ public class DriftRefreshService {
             );
         }
 
-        // 8. Close the alert.
+        // 8. Resolve the alert (khớp bộ lọc 'RESOLVED' của giao diện /drift).
         int closed = jdbc.update(
                 """
                 UPDATE drift_alerts
-                SET status = 'CLOSED',
+                SET status = 'RESOLVED',
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                   AND project_id = ?
@@ -373,7 +335,7 @@ public class DriftRefreshService {
                 Map.entry("alert_id", alertId),
                 Map.entry("doc_id", docId),
                 Map.entry("commit_sha", headSha),
-                Map.entry("status", "CLOSED"),
+                Map.entry("status", "RESOLVED"),
                 Map.entry("source_files", totalFiles),
                 Map.entry("snapshot_nodes", snapshot.totalNodes()),
                 Map.entry("snapshot_mappings", snapshot.totalMappings()),

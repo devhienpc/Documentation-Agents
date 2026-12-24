@@ -95,7 +95,8 @@ public class AnalysisJobService {
             String commitSha
     ) throws TimeoutException, InterruptedException {
 
-        Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName);
+        String effectiveBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
+        Long projectId = projectService.findOrCreateProjectId(repoUrl, projectName, effectiveBranch, null);
         ingestionRepository.updateProjectStatus(projectId, ProjectStatus.ANALYZING);
 
         AnalyzeJobResponse started = null;
@@ -119,7 +120,6 @@ public class AnalysisJobService {
             }
 
             String effectiveCommit = result.commitSha();
-            String effectiveBranch = (branch != null && !branch.isBlank()) ? branch.trim() : "main";
 
             String baseCommitSha = projectQueryRepository.findLatestCommitShaByProjectId(projectId);
             String trackedBranch = findTrackedBranch(projectId);
@@ -189,7 +189,7 @@ public class AnalysisJobService {
                 return new IngestOutcome(projectId, result, affectedDocIds);
             }
 
-            ingestionService.ingest(repoUrl, projectName, result);
+            ingestionService.ingestWithStats(repoUrl, projectName, result, effectiveBranch);
             if (trackedBranch == null || trackedBranch.isBlank()) {
                 updateTrackedBranch(projectId, effectiveBranch);
             }

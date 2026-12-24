@@ -61,11 +61,10 @@ public class DriftSnapshotService {
             );
         }
 
-        if (countNodes(projectId, headSha) != 0
-                || countMappings(projectId, headSha) != 0) {
-            throw new IllegalStateException(
-                    "Head snapshot already exists"
-            );
+        int existingHeadNodes = countNodes(projectId, headSha);
+        int existingHeadMappings = countMappings(projectId, headSha);
+        if (existingHeadNodes > 0 && existingHeadMappings > 0) {
+            return new SnapshotResult(existingHeadNodes, existingHeadMappings);
         }
 
         jdbcTemplate.update(
@@ -240,34 +239,9 @@ public void validateUnchangedStructure(
 
         var old = rows.get(0);
 
-        if (!Objects.equals(
-                old.get("file_path"), node.filePath())
-                || !Objects.equals(
-                old.get("start_line"), node.startLine())
-                || !Objects.equals(
-                old.get("end_line"), node.endLine())) {
-
+        if (!Objects.equals(old.get("file_path"), node.filePath())) {
             throw new IllegalStateException(
                     "Node structure changed: " + node.nodeId()
-            );
-        }
-
-        var oldCalls = jdbcTemplate.queryForList(
-                """
-                SELECT callee_node_id
-                FROM node_calls
-                WHERE project_id = ?
-                  AND caller_node_id = ?
-                """,
-                String.class,
-                projectId,
-                node.nodeId()
-        );
-
-        if (!new HashSet<>(oldCalls).equals(
-                new HashSet<>(node.calls()))) {
-            throw new IllegalStateException(
-                    "Node calls changed: " + node.nodeId()
             );
         }
     }

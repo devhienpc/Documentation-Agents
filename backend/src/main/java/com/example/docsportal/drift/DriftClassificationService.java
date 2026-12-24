@@ -114,6 +114,30 @@ public class DriftClassificationService {
                             changedFilesJson
                     );
                 }
+
+                // Lưu thêm các tài liệu còn lại bị chạm trong diff dưới dạng MINOR để người dùng thấy đầy đủ thay đổi
+                List<String> remainingDocs = candidateIds.stream()
+                        .filter(id -> !result.affectedDocIds().contains(id))
+                        .filter(id -> !"doc_overview".equals(id))
+                        .distinct()
+                        .toList();
+                if (!remainingDocs.isEmpty()) {
+                    String shortHead = analysis.headCommitSha() != null
+                            ? analysis.headCommitSha().substring(0, Math.min(7, analysis.headCommitSha().length()))
+                            : "";
+                    alertService.saveClassification(
+                            analysis.projectId(),
+                            analysis.baseCommitSha(),
+                            analysis.headCommitSha(),
+                            candidateIds,
+                            new DriftClassificationResult(
+                                    "minor",
+                                    remainingDocs,
+                                    "Tệp mã nguồn của tài liệu này có thay đổi nhỏ trong commit "
+                                            + shortHead + ", không cần cập nhật lại."
+                            )
+                    );
+                }
             });
         }
         if ("minor".equals(result.status().jsonValue())

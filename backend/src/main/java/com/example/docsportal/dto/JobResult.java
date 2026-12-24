@@ -11,7 +11,7 @@ public record JobResult(
         @JsonProperty("job_id") String jobId,
         @JsonProperty("status") String status,
         @JsonProperty("commit_sha") String commitSha,
-        @JsonProperty("progress") Integer progress,
+        @JsonProperty("progress") Object progress,
         @JsonProperty("deduplicated") Boolean deduplicated,
         @JsonProperty("error") JobError error,
         @JsonProperty("code_map") List<CodeMapNode> codeMap,
