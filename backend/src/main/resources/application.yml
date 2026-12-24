@@ -106,6 +106,10 @@ drift:
   max-doc-spec-chars: ${DRIFT_MAX_DOC_SPEC_CHARS:4000}
   prefilter:
     enabled: ${DRIFT_PREFILTER_ENABLED:true}
+  monitor:
+    enabled: ${DRIFT_MONITOR_ENABLED:true}
+    cron: ${DRIFT_MONITOR_CRON:0 0 0 * * *}
+    zone: ${DRIFT_MONITOR_ZONE:Asia/Ho_Chi_Minh}
 
 security:
   jwt:
