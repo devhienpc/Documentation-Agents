@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ApiError, FORBIDDEN_MESSAGE } from '../api/client';
+import { ApiError } from '../api/client';
 import { deleteLibraryProject, fetchLibraryProjects } from '../api/libraryApi';
 import { useAuth } from '../context/AuthContext';
 import type { LibraryProject } from '../data/mockLibraryData';
@@ -128,9 +128,7 @@ export default function LibraryPage() {
     } catch (err) {
       setPendingDelete(null);
       if (err instanceof ApiError && err.kind === 'forbidden') {
-        setDeleteErrorMsg(
-          `Không thể xóa repo "${target.name}": ${FORBIDDEN_MESSAGE} (HTTP 403).`
-        );
+        setDeleteErrorMsg('Bạn không có quyền xóa kho tài liệu này. Vui lòng liên hệ Admin.');
       } else if (err instanceof ApiError) {
         setDeleteErrorMsg(`Xóa repo "${target.name}" thất bại: ${err.message}`);
       } else {
@@ -232,7 +230,7 @@ export default function LibraryPage() {
         ) : (
           <div className="library-grid">
             {projects.map((project) => {
-              const shortCommit = project.commitSha ? project.commitSha.slice(0, 7) : '—';
+              const shortCommit = project.commitSha ? project.commitSha.slice(0, 8) : '—';
               const isDeletingThis = deletingProjectId === project.projectId;
               const isAnyDeleting = deletingProjectId !== null;
 

@@ -42,11 +42,68 @@ const SAMPLE_REPOS = [
 
 const GITHUB_URL_PATTERN = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+?(\.git)?\/?$/;
 
+function parseGithubOwnerRepo(url: string): { owner: string; repo: string } | null {
+  const match = url.trim().match(/^https:\/\/github\.com\/([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/i);
+  if (!match) {
+    return null;
+  }
+  return { owner: match[1], repo: match[2] };
+}
+
+/**
+ * Kiểm tra repository và nhánh có tồn tại trên GitHub trước khi chạy phân tích.
+ * Nếu GitHub API bị giới hạn rate-limit hoặc lỗi mạng tạm thời, bỏ qua kiểm tra client để backend xử lý tiếp.
+ */
+async function checkGithubBranchExists(
+  repoUrl: string,
+  targetBranch: string
+): Promise<{ ok: true } | { ok: false; message: string }> {
+  const parsed = parseGithubOwnerRepo(repoUrl);
+  if (!parsed) {
+    return {
+      ok: false,
+      message: 'Link chưa đúng. Dùng dạng https://github.com/username/repository.',
+    };
+  }
+  const { owner, repo } = parsed;
+  try {
+    const branchRes = await fetch(
+      `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/branches/${encodeURIComponent(targetBranch)}`,
+      { headers: { Accept: 'application/vnd.github+json' } }
+    );
+    if (branchRes.ok) {
+      return { ok: true };
+    }
+    if (branchRes.status === 404) {
+      const repoRes = await fetch(
+        `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
+        { headers: { Accept: 'application/vnd.github+json' } }
+      );
+      if (repoRes.status === 404) {
+        return {
+          ok: false,
+          message: 'Không tìm thấy repository GitHub này hoặc repository đang ở chế độ riêng tư.',
+        };
+      }
+      return {
+        ok: false,
+        message: `Nhánh "${targetBranch}" không tồn tại trên repository này. Vui lòng kiểm tra lại.`,
+      };
+    }
+    return { ok: true };
+  } catch {
+    return { ok: true };
+  }
+}
+
 function formatRepoLabel(url?: string): string {
   if (!url) {
     return 'LeMinhSang2k5/TodoAppCloud';
   }
-  return url.replace(/^https?:\/\/github\.com\//, '').replace(/\/$/, '');
+  return url
+    .replace(/^https?:\/\/github\.com\//, '')
+    .replace(/\.git\/?$/, '')
+    .replace(/\/$/, '');
 }
 
 interface PendingDuplicateConfirm {
@@ -190,6 +247,13 @@ export default function HomePage() {
 
     setIsCheckingDuplicate(true);
     try {
+      const branchCheck = await checkGithubBranchExists(cleanedUrl, branch);
+      if (!branchCheck.ok) {
+        reset();
+        setUrlError(branchCheck.message);
+        return;
+      }
+
       const { projects } = await fetchLibraryProjects();
       const matched = findDuplicateLibraryProject(cleanedUrl, projects);
       if (matched) {
@@ -209,12 +273,23 @@ export default function HomePage() {
     void start(cleanedUrl, branch);
   };
 
-  const handleConfirmUpdate = () => {
+  const handleConfirmUpdate = async () => {
     if (!duplicateConfirm) {
       return;
     }
     const { cleanedUrl, branch: targetBranch } = duplicateConfirm;
     setDuplicateConfirm(null);
+    setIsCheckingDuplicate(true);
+    try {
+      const branchCheck = await checkGithubBranchExists(cleanedUrl, targetBranch);
+      if (!branchCheck.ok) {
+        reset();
+        setUrlError(branchCheck.message);
+        return;
+      }
+    } finally {
+      setIsCheckingDuplicate(false);
+    }
     void start(cleanedUrl, targetBranch);
   };
 
@@ -415,10 +490,10 @@ export default function HomePage() {
 
         {urlError && (
           <div id="repo-url-error" className="status-box status-box--error" role="alert">
-            <strong className="status-box-title">Link GitHub không hợp lệ</strong>
-            <p className="status-box-text">
-              {urlError} Kiểm tra lại đường dẫn hoặc chọn repo mẫu bên trên rồi bấm Phân tích.
-            </p>
+            <strong className="status-box-title">
+              {urlError.startsWith('Nhánh ') ? 'Nhánh không tồn tại' : 'Link GitHub không hợp lệ'}
+            </strong>
+            <p className="status-box-text">{urlError}</p>
           </div>
         )}
 
