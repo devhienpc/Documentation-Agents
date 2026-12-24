@@ -1058,14 +1058,26 @@ textarea {
   background: transparent;
 }
 
-.chat-message--user {
+.chat-message--user,
+.chat-message--assistant {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+
+.chat-message__meta {
+  color: var(--ink-3);
+}
+
+.chat-bubble--user {
   background: linear-gradient(135deg, var(--accent), var(--accent-3));
   color: #ffffff;
+  border: none;
   border-radius: 16px 16px 4px 16px;
   box-shadow: 0 8px 22px -6px var(--accent-ring);
 }
 
-.chat-message--assistant {
+.chat-bubble--assistant {
   background: var(--bg-soft);
   color: var(--ink);
   border: 1px solid var(--line);
@@ -1192,6 +1204,15 @@ textarea {
   box-shadow: var(--shadow-lg);
 }
 
+.admin-users-table-wrap {
+  background: var(--bg-surface);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 0 var(--specular), var(--shadow-sm);
+}
+
 .admin-users-table th {
   background: var(--bg-soft);
   color: var(--ink-2);
@@ -1202,6 +1223,507 @@ textarea {
   color: var(--ink);
   border-bottom-color: var(--line);
   font-variant-numeric: tabular-nums;
+}
+
+.admin-users-table tbody tr:hover {
+  background: var(--bg-soft);
+}
+
+.admin-users-table tr.is-locked {
+  background: var(--bg-soft);
+  color: var(--ink-3);
+  opacity: 0.78;
+}
+
+.admin-users-notice {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+}
+
+.admin-users-success {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok-ink);
+}
+
+.admin-role-select {
+  background: var(--bg-soft);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+
+.admin-role-select option {
+  background: var(--bg-surface-solid);
+  color: var(--ink);
+}
+
+.admin-status-pill.is-active {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok-ink);
+}
+
+.admin-status-pill.is-disabled {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+
+.admin-lock-btn.is-lock {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+
+.admin-lock-btn.is-lock:hover:not(:disabled) {
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
+  color: #ffffff;
+}
+
+.admin-lock-btn.is-unlock {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok-ink);
+}
+
+.admin-lock-btn.is-unlock:hover:not(:disabled) {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #ffffff;
+}
+
+/* --------------------------------------------------------------------------
+   Dark/Light Token Overrides for Remaining Legacy Light-Only Components
+   -------------------------------------------------------------------------- */
+/* Library card footer, buttons & badges */
+.library-card-actions {
+  background: var(--bg-soft);
+  border-top: 1px solid var(--line);
+}
+
+.library-open-btn {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent-border);
+}
+
+.library-open-btn:hover {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.library-stale-badge {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+
+.library-status-badge {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok-ink);
+}
+
+.library-feedback-close {
+  background: var(--bg-soft);
+  color: inherit;
+  border-color: currentColor;
+}
+
+/* Docs sidebar search, breadcrumbs, source pills, code viewer, mermaid & drift alert */
+.sidebar-search {
+  background: var(--bg-soft);
+  border: 1px solid var(--line-strong);
+}
+
+.sidebar-search:focus-within {
+  background: var(--bg-surface-solid);
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.sidebar-search-clear {
+  background: var(--bg-hover);
+  color: var(--ink-2);
+}
+
+.sidebar-search-clear:hover {
+  background: var(--line-strong);
+  color: var(--ink);
+}
+
+.sidebar-collapse-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+.specs-card-value.is-mono,
+.docs-breadcrumb-file {
+  color: var(--accent-ink);
+}
+
+.source-pill {
+  background: var(--bg-soft);
+  color: var(--ink);
+  border: 1px solid var(--line);
+}
+
+.source-pill:hover {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: var(--accent-border);
+}
+
+.source-pill--more {
+  color: var(--ink-2);
+}
+
+.docs-code-panel {
+  background: var(--bg-surface);
+  border: 1px solid var(--line);
+}
+
+.code-viewer {
+  background: var(--bg-surface-solid);
+  border-color: var(--line);
+}
+
+.code-viewer-header {
+  background: var(--bg-soft);
+  border-bottom-color: var(--line);
+}
+
+.code-viewer-body {
+  background: var(--bg-surface-solid);
+  color: var(--ink);
+}
+
+.code-viewer-line.is-highlighted {
+  background: var(--accent-soft);
+  border-left-color: var(--accent-2);
+}
+
+.code-viewer-jump {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border-color: var(--accent-border);
+}
+
+.code-viewer-jump:hover {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.code-viewer-close {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  border-color: var(--line);
+}
+
+.mermaid-zoom-btn {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  border: 1px solid var(--line);
+}
+
+.mermaid-zoom-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink);
+  border-color: var(--line-strong);
+}
+
+.mermaid-card--error {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+
+.mermaid-error-title,
+.mermaid-error-text {
+  color: var(--danger-ink);
+}
+
+.mermaid-error-toggle {
+  background: var(--bg-soft);
+  color: var(--danger-ink);
+  border-color: var(--danger-line);
+}
+
+.mermaid-error-toggle:hover {
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
+  color: #ffffff;
+}
+
+.mermaid-card--error .mermaid-error-detail {
+  background: var(--bg-surface-solid);
+  color: var(--danger-ink);
+  border-top-color: var(--danger-line);
+}
+
+.drift-alert {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+
+.drift-alert-title,
+.drift-alert-body {
+  color: var(--danger-ink);
+}
+
+.drift-alert-tag,
+.drift-alert-body code {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border: 1px solid var(--danger-line);
+}
+
+.drift-alert-btn--secondary {
+  background: var(--bg-soft);
+  color: var(--danger-ink);
+  border-color: var(--danger-line);
+}
+
+.drift-alert-btn--secondary:hover {
+  background: var(--danger-solid);
+  border-color: var(--danger-solid);
+  color: #ffffff;
+}
+
+/* Chat prompts, bubbles, citations & warnings */
+.chat-box__prompts {
+  background: transparent;
+  border-top-color: var(--line);
+}
+
+.chat-prompt-chip {
+  background: var(--bg-soft);
+  color: var(--ink-2);
+  border: 1px solid var(--line-strong);
+}
+
+.chat-prompt-chip:hover:not(:disabled),
+.chat-prompt-chip.is-selected {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+}
+
+.chat-bubble--assistant {
+  background: var(--bg-soft);
+  color: var(--ink);
+  border-color: var(--line);
+}
+
+.chat-bubble--assistant.is-not-found {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--ink);
+}
+
+.chat-not-found__badge {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  border-color: var(--warn-border);
+}
+
+.chat-not-found__message,
+.chat-not-found__detail,
+.chat-not-found__icon {
+  color: var(--warn-ink);
+}
+
+.chat-unverified-warning {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+
+.chat-unverified-warning__badge,
+.chat-unverified-warning__text {
+  color: var(--warn-ink);
+}
+
+.citation-link {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent-border);
+}
+
+.citation-link:hover {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.citation-link.is-unverified {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  border-color: var(--warn-border);
+}
+
+.citation-unverified-tag {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  border: 1px solid var(--warn-border);
+}
+
+.chat-error-banner__btn {
+  background: var(--bg-soft);
+  color: var(--danger-ink);
+  border-color: var(--danger-line);
+}
+
+/* Drift badges & demo button */
+.drift-demo-btn {
+  background: var(--bg-soft);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+
+.drift-demo-btn:hover {
+  background: var(--bg-hover);
+  border-color: var(--accent-border);
+}
+
+.drift-severity-badge.is-major {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+
+.drift-severity-badge.is-minor {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+}
+
+.drift-status-badge.is-open {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent-ink);
+}
+
+.drift-status-badge.is-done,
+.drift-done-pill {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok-ink);
+}
+
+/* Login dev box, RBAC denied, Modals & StatusBox */
+.login-dev-row {
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+}
+
+.login-dev-fill {
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent-border);
+}
+
+.login-dev-fill:hover:not(:disabled) {
+  background: var(--accent);
+  color: #ffffff;
+  border-color: var(--accent);
+}
+
+.login-success {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+  color: var(--ok-ink);
+}
+
+.login-switch {
+  border-top-color: var(--line);
+}
+
+.login-password-toggle:hover:not(:disabled) {
+  background: var(--bg-hover);
+}
+
+.rbac-denied-page {
+  background: transparent;
+}
+
+.rbac-denied-card {
+  background: var(--bg-surface);
+  backdrop-filter: blur(18px);
+  border: 1px solid var(--danger-line);
+  color: var(--ink);
+}
+
+.rbac-denied-badge,
+.global-forbidden-banner {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+
+.global-forbidden-banner__close {
+  background: var(--bg-soft);
+  color: var(--danger-ink);
+  border-color: var(--danger-line);
+}
+
+.modal-btn--secondary {
+  background: var(--bg-soft);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+
+.modal-badge {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--warn-ink);
+}
+
+.modal-badge--danger {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+  color: var(--danger-ink);
+}
+
+.modal-card--danger {
+  border-color: var(--danger-line);
+}
+
+.status-box {
+  background: var(--bg-surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+.status-box--processing {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.status-box--error {
+  background: var(--danger-bg);
+  border-color: var(--danger-line);
+}
+
+.status-box--error .status-box-title,
+.status-box--error .status-box-text {
+  color: var(--danger-ink);
+}
+
+.status-box--done {
+  background: var(--ok-soft);
+  border-color: var(--ok-border);
+}
+
+.status-box--done .status-box-title,
+.status-box--done .status-box-text {
+  color: var(--ok-ink);
+}
+
+.progress-track {
+  background: var(--bg-hover);
 }
 
 /* --------------------------------------------------------------------------
@@ -1221,9 +1743,6 @@ textarea {
   .app-nav {
     padding: 0 14px;
     gap: 10px;
-  }
-  .app-nav-link span {
-    display: none;
   }
   .app-user-name {
     display: none;
