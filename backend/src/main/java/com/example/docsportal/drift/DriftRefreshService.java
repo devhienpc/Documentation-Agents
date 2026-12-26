@@ -305,6 +305,21 @@ public class DriftRefreshService {
             );
         }
 
+        // 8b. Tự động đóng các cảnh báo MINOR cũ thuộc baseSha vì dự án đã cập nhật lên headSha.
+        jdbc.update(
+                """
+                UPDATE drift_alerts
+                SET status = 'DISMISSED',
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE project_id = ?
+                  AND status = 'OPEN'
+                  AND UPPER(severity) <> 'MAJOR_DRIFT'
+                  AND base_commit_sha = ?
+                """,
+                projectId,
+                baseSha
+        );
+
         // 9. Clear stale status.
         jdbc.update(
                 """

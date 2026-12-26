@@ -1613,6 +1613,165 @@ textarea {
   color: var(--ok-ink);
 }
 
+.drift-status-badge.is-dismissed {
+  background: var(--bg-soft);
+  border: 1px solid var(--line-strong);
+  color: var(--ink-3);
+}
+
+.drift-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.drift-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.drift-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.drift-section-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 700;
+  border-radius: 999px;
+}
+
+.drift-section-count.is-major {
+  background: var(--danger-bg);
+  color: var(--danger-ink);
+  border: 1px solid var(--danger-line);
+}
+
+.drift-section-count.is-minor {
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  border: 1px solid var(--warn-border);
+}
+
+.drift-major-clear-note {
+  margin: 0;
+  padding: 14px 18px;
+  font-size: 13.5px;
+  color: var(--ok-ink);
+  background: var(--ok-soft);
+  border: 1px solid var(--ok-border);
+  border-radius: var(--radius-sm);
+}
+
+.drift-minor-group {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-soft);
+  padding: 12px 14px;
+}
+
+.drift-minor-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.drift-minor-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease;
+}
+
+.drift-minor-toggle:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink);
+}
+
+.drift-minor-toggle:disabled {
+  cursor: default;
+  color: var(--ink);
+}
+
+.drift-minor-chevron {
+  font-size: 13px;
+  color: var(--ink-3);
+}
+
+.drift-minor-list {
+  margin-top: 12px;
+}
+
+.drift-minor-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.drift-minor-note {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--warn-ink);
+}
+
+.drift-dismissed-note {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--ink-3);
+}
+
+.drift-dismiss-btn,
+.drift-dismiss-all-btn {
+  padding: 6px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-2);
+  background: var(--bg-surface);
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+.drift-dismiss-btn:hover:not(:disabled),
+.drift-dismiss-all-btn:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--ink);
+  border-color: var(--accent-border);
+}
+
+.drift-dismiss-btn:disabled,
+.drift-dismiss-all-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 /* Login dev box, RBAC denied, Modals & StatusBox */
 .login-dev-row {
   background: var(--bg-soft);

@@ -38,6 +38,16 @@ public class DriftAlertService {
         );
     }
 
+    @Transactional
+    public boolean dismissMinorAlert(long projectId, long alertId) {
+        return driftAlertRepository.dismissMinorAlert(projectId, alertId) > 0;
+    }
+
+    @Transactional
+    public int dismissAllMinorAlerts(long projectId) {
+        return driftAlertRepository.dismissAllOpenMinorAlerts(projectId);
+    }
+
     // Lưu kết quả phân loại Drift
     @Transactional
     public void saveClassification(
@@ -157,6 +167,13 @@ public class DriftAlertService {
                     baseSha,
                     headSha,
                     result.reason()
+            );
+
+            // Tự động đóng các cảnh báo MINOR cũ hơn trên cùng tài liệu để tránh tích tụ qua nhiều commit
+            driftAlertRepository.supersedeOpenMinorAlertsForDoc(
+                    projectId,
+                    docId,
+                    alertCode
             );
 
             // Chỉ major_drift mới đánh dấu stale

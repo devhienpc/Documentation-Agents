@@ -52,7 +52,7 @@ public class DriftAlertRepository {
                            created_at, updated_at
                     FROM drift_alerts
                     WHERE project_id = ? AND UPPER(status) = UPPER(?)
-                    ORDER BY id DESC
+                    ORDER BY CASE WHEN UPPER(severity) = 'MAJOR_DRIFT' THEN 0 ELSE 1 END, id DESC
                     """;
             return jdbcTemplate.query(sql, ROW_MAPPER, projectId, status.trim());
         }
@@ -64,7 +64,7 @@ public class DriftAlertRepository {
                        created_at, updated_at
                 FROM drift_alerts
                 WHERE project_id = ?
-                ORDER BY id DESC
+                ORDER BY CASE WHEN UPPER(severity) = 'MAJOR_DRIFT' THEN 0 ELSE 1 END, id DESC
                 """;
         return jdbcTemplate.query(sql, ROW_MAPPER, projectId);
     }
@@ -185,6 +185,49 @@ public class DriftAlertRepository {
         jdbcTemplate.update("UPDATE projects SET is_stale = 1 WHERE id = ?", projectId);
     }
 
+
+    public int supersedeOpenMinorAlertsForDoc(
+            long projectId,
+            String docId,
+            String keepAlertCode
+    ) {
+        String sql = """
+        UPDATE drift_alerts
+        SET status = 'DISMISSED',
+            updated_at = CURRENT_TIMESTAMP
+        WHERE project_id = ?
+          AND doc_id = ?
+          AND status = 'OPEN'
+          AND UPPER(severity) <> 'MAJOR_DRIFT'
+          AND alert_code <> ?
+        """;
+        return jdbcTemplate.update(sql, projectId, docId, keepAlertCode);
+    }
+
+    public int dismissMinorAlert(long projectId, long alertId) {
+        String sql = """
+        UPDATE drift_alerts
+        SET status = 'DISMISSED',
+            updated_at = CURRENT_TIMESTAMP
+        WHERE id = ?
+          AND project_id = ?
+          AND status = 'OPEN'
+          AND UPPER(severity) <> 'MAJOR_DRIFT'
+        """;
+        return jdbcTemplate.update(sql, alertId, projectId);
+    }
+
+    public int dismissAllOpenMinorAlerts(long projectId) {
+        String sql = """
+        UPDATE drift_alerts
+        SET status = 'DISMISSED',
+            updated_at = CURRENT_TIMESTAMP
+        WHERE project_id = ?
+          AND status = 'OPEN'
+          AND UPPER(severity) <> 'MAJOR_DRIFT'
+        """;
+        return jdbcTemplate.update(sql, projectId);
+    }
 
     public void saveUpdateContext(
             long projectId,

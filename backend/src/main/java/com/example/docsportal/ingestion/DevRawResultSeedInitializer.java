@@ -96,6 +96,7 @@ public class DevRawResultSeedInitializer implements ApplicationRunner {
                     """
                     UPDATE projects
                     SET branch = COALESCE(NULLIF(branch, ''), ?),
+                        tracked_branch = COALESCE(NULLIF(tracked_branch, ''), ?),
                         latest_commit_sha = COALESCE(latest_commit_sha, NULLIF(?, '')),
                         current_commit_sha = COALESCE(current_commit_sha, latest_commit_sha, NULLIF(?, '')),
                         last_job_id = COALESCE(last_job_id, ?),
@@ -103,7 +104,7 @@ public class DevRawResultSeedInitializer implements ApplicationRunner {
                         status = 'ready'
                     WHERE id = ?
                     """,
-                    branch, commitSha, commitSha, jobId, projectId
+                    branch, branch, commitSha, commitSha, jobId, projectId
             );
 
             // Nếu project chưa có documents/nodes/calls thì tự chạy ingest từ raw_result
@@ -114,7 +115,7 @@ public class DevRawResultSeedInitializer implements ApplicationRunner {
             );
             if (docCount == null || docCount == 0) {
                 JobResult jobResult = objectMapper.treeToValue(root, JobResult.class);
-                IngestionService.IngestionStats stats = ingestionService.ingestWithStats(repoUrl, projectName, jobResult);
+                IngestionService.IngestionStats stats = ingestionService.ingestWithStats(repoUrl, projectName, jobResult, branch);
                 log.info("Đã ingest từ seed cho projectId={} ({}): {}", projectId, branch, stats);
             }
         }
@@ -133,8 +134,8 @@ public class DevRawResultSeedInitializer implements ApplicationRunner {
             return ids.get(0);
         }
         jdbcTemplate.update(
-                "INSERT INTO projects (name, display_name, repo_url, branch, latest_commit_sha, current_commit_sha, status) VALUES (?, ?, ?, ?, ?, ?, 'ready')",
-                name, name, repoUrl, branch, commitSha, commitSha
+                "INSERT INTO projects (name, display_name, repo_url, branch, tracked_branch, latest_commit_sha, current_commit_sha, status) VALUES (?, ?, ?, ?, ?, ?, ?, 'ready')",
+                name, name, repoUrl, branch, branch, commitSha, commitSha
         );
         return jdbcTemplate.queryForObject(
                 "SELECT id FROM projects WHERE repo_url = ? AND branch = ? LIMIT 1",

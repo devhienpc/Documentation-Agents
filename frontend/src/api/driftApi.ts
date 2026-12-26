@@ -152,3 +152,57 @@ export async function refreshDriftAlert(
     throw err;
   }
 }
+
+export async function dismissDriftAlert(
+  projectId: string | number,
+  alertId: number,
+  isMockMode: boolean
+): Promise<void> {
+  if (isMockMode) {
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    return;
+  }
+
+  const id = encodeURIComponent(String(projectId));
+  try {
+    await apiFetch<unknown>(`/api/projects/${id}/drift-alerts/${alertId}/dismiss`, {
+      method: 'POST',
+    });
+  } catch (err) {
+    if (err instanceof ApiError && err.kind === 'not_found') {
+      await apiFetch<unknown>(`/api/v1/projects/${id}/drift-alerts/${alertId}/dismiss`, {
+        method: 'POST',
+      });
+      return;
+    }
+    throw err;
+  }
+}
+
+export async function dismissAllMinorDriftAlerts(
+  projectId: string | number,
+  isMockMode: boolean
+): Promise<number> {
+  if (isMockMode) {
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    return MOCK_DRIFT_ALERTS.filter((a) => a.severity.toUpperCase() !== 'MAJOR_DRIFT').length;
+  }
+
+  const id = encodeURIComponent(String(projectId));
+  try {
+    const res = await apiFetch<{ dismissedCount?: number }>(
+      `/api/projects/${id}/drift-alerts/dismiss-minor`,
+      { method: 'POST' }
+    );
+    return Number(res?.dismissedCount ?? 0);
+  } catch (err) {
+    if (err instanceof ApiError && err.kind === 'not_found') {
+      const res = await apiFetch<{ dismissedCount?: number }>(
+        `/api/v1/projects/${id}/drift-alerts/dismiss-minor`,
+        { method: 'POST' }
+      );
+      return Number(res?.dismissedCount ?? 0);
+    }
+    throw err;
+  }
+}

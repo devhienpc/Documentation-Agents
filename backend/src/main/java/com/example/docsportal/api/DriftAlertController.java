@@ -46,6 +46,36 @@ public class DriftAlertController {
         ));
     }
 
+    @PostMapping("/{alertId}/dismiss")
+    public ResponseEntity<Map<String, Object>> dismissMinorAlert(
+            @PathVariable Long projectId,
+            @PathVariable Long alertId
+    ) {
+        boolean dismissed = driftAlertService.dismissMinorAlert(projectId, alertId);
+        if (!dismissed) {
+            return ResponseEntity.status(404).body(Map.of(
+                    "error", "Không tìm thấy cảnh báo thay đổi nhỏ đang mở để bỏ qua"
+            ));
+        }
+        return ResponseEntity.ok(Map.of(
+                "projectId", projectId,
+                "alertId", alertId,
+                "status", "DISMISSED"
+        ));
+    }
+
+    @PostMapping("/dismiss-minor")
+    public ResponseEntity<Map<String, Object>> dismissAllMinorAlerts(
+            @PathVariable Long projectId
+    ) {
+        int dismissedCount = driftAlertService.dismissAllMinorAlerts(projectId);
+        return ResponseEntity.ok(Map.of(
+                "projectId", projectId,
+                "dismissedCount", dismissedCount,
+                "status", "DISMISSED"
+        ));
+    }
+
     @PostMapping("/{alertId}/update")
     public ResponseEntity<?> updateAlert(
             @PathVariable Long projectId,
