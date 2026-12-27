@@ -4,6 +4,7 @@ import com.example.docsportal.domain.SourceFileRepository;
 import com.example.docsportal.search.DocHit;
 import com.example.docsportal.search.DocSearchService;
 import com.example.docsportal.search.DocumentSource;
+import com.example.docsportal.search.EmbeddingQuotaException;
 import com.example.docsportal.search.IndexingService;
 import com.example.docsportal.search.NodeHit;
 import com.example.docsportal.search.NodeRef;
@@ -120,9 +121,7 @@ public class ChatAgentService {
         this.objectMapper = objectMapper;
     }
 
-    /**
-     * Constructor tương thích ngược cho unit test của ChatAgentService.
-     */
+    // Constructor tương thích ngược cho unit test của ChatAgentService.
     public ChatAgentService(
             LLMClient llmClient,
             DocSearchService docSearchService,
@@ -145,7 +144,7 @@ public class ChatAgentService {
         return ask(projectId, null, commitSha, question);
     }
 
-    /** Mặc định dùng prompt v3. */
+    // Mặc định dùng prompt v3.
     public ChatResponse ask(Long projectId, String repoUrl, String commitSha, String question) {
         return ask(projectId, repoUrl, commitSha, question, DEFAULT_PROMPT_VERSION);
     }
@@ -187,6 +186,8 @@ public class ChatAgentService {
                             version, projectId, commitSha);
                     indexingService.indexProject(projectId, commitSha);
                 }
+            } catch (EmbeddingQuotaException ex) {
+                throw ex;
             } catch (Exception e) {
                 log.debug("Bỏ qua kiểm tra auto-index trong Chat {}: {}", version, e.getMessage());
             }
@@ -343,10 +344,7 @@ public class ChatAgentService {
         return new Citation(normalizeCitationPath(m.group(1)), start, end);
     }
 
-    /**
-     * Luồng Chat v1:
-     * Câu hỏi -> truy xuất ngữ cảnh tài liệu + node mã nguồn -> đưa vào prompt v1 -> ép trả JSON { answer, citations, found }.
-     */
+    // Chat v1 truy xuất tài liệu và node mã nguồn, sau đó yêu cầu model trả JSON { answer, citations, found }.
     ChatResponse askV1(Long projectId, String repoUrl, String commitSha, String question) {
         if (question == null || question.isBlank()) {
             throw new IllegalArgumentException("Câu hỏi không được để trống");
@@ -579,10 +577,7 @@ public class ChatAgentService {
         return list;
     }
 
-    /**
-     * Nếu model đã điền mảng {@code citations} nhưng quên gắn thẻ {@code [file:start-end]} ngay trong chuỗi {@code answer},
-     * tự động đính kèm thẻ trích dẫn vào cuối {@code answer} để giao diện luôn hiển thị được link bấm mở code.
-     */
+    // Thêm thẻ [file:start-end] từ citations vào cuối answer khi model chưa gắn thẻ trong câu trả lời.
     private String ensureInlineCitationInAnswer(String answer, List<Citation> citations) {
         if (citations.isEmpty() || INLINE_CITATION_PATTERN.matcher(answer).find()) {
             return answer;

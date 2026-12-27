@@ -73,25 +73,25 @@ search:
   chunk:
     max-chars: ${SEARCH_CHUNK_MAX_CHARS:3000}
     min-chars: ${SEARCH_CHUNK_MIN_CHARS:400}
-    context-prefix: ${SEARCH_CHUNK_CONTEXT_PREFIX:false}
+    context-prefix: ${SEARCH_CHUNK_CONTEXT_PREFIX:true}
     merge-small: ${SEARCH_CHUNK_MERGE_SMALL:false}
-    fallback-markdown: ${SEARCH_CHUNK_FALLBACK_MARKDOWN:false}
+    fallback-markdown: ${SEARCH_CHUNK_FALLBACK_MARKDOWN:true}
   qdrant:
     collection: ${SEARCH_QDRANT_COLLECTION:docs_chunks}
   eval:
     questions-path: ${SEARCH_EVAL_QUESTIONS:eval/questions.json}
     results-dir: ${SEARCH_EVAL_RESULTS_DIR:eval/results}
   expand-calls:
-    enabled: ${SEARCH_EXPAND_CALLS_ENABLED:false}
+    enabled: ${SEARCH_EXPAND_CALLS_ENABLED:true}
     seed-top: ${SEARCH_EXPAND_CALLS_SEED_TOP:3}
     decay: ${SEARCH_EXPAND_CALLS_DECAY:0.8}
     max-extra: ${SEARCH_EXPAND_CALLS_MAX_EXTRA:3}
 
-# Cấu hình Embedding (fake | ollama | openai)
+# Cấu hình Embedding (fake | ollama | openai | gemini)
 embedding:
   provider: ${EMBEDDING_PROVIDER:fake}
-  base-url: ${EMBEDDING_BASE_URL:http://localhost:11434}
-  model: ${EMBEDDING_MODEL:bge-m3}
+  base-url: ${EMBEDDING_BASE_URL:}
+  model: ${EMBEDDING_MODEL:}
   api-key: ${EMBEDDING_API_KEY:}
   dimension: ${EMBEDDING_DIMENSION:128}
   batch-size: ${EMBEDDING_BATCH_SIZE:16}
@@ -99,7 +99,7 @@ embedding:
 
 # Cấu hình phân loại Doc-Drift
 drift:
-  prompt-version: ${DRIFT_PROMPT_VERSION:drift_v2}
+  prompt-version: ${DRIFT_PROMPT_VERSION:drift_v3}
   temperature: ${DRIFT_TEMPERATURE:0.0}
   max-diff-chars-per-file: ${DRIFT_MAX_DIFF_CHARS_PER_FILE:6000}
   max-total-chars: ${DRIFT_MAX_TOTAL_CHARS:120000}

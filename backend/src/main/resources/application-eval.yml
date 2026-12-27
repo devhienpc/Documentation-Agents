@@ -1,0 +1,18 @@
+embedding:
+  gemini-inputs-per-minute: 64
+  gemini-max-retry-delay-seconds: 90
+
+search:
+  source: json
+  sample-json: eval/raw_results/raw_result_58629bb.json
+  chunk:
+    max-chars: 1200
+  qdrant:
+    collection: docs_chunks
+  eval:
+    questions-path: eval/questions.json
+    results-dir: eval/results
+
+drift:
+  monitor:
+    enabled: false

@@ -14,16 +14,18 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/**
- * Bản cài đặt thật {@link EmbeddingService} gọi HTTP API (hỗ trợ Ollama bge-m3 hoặc OpenAI-compatible API).
- * Đọc model, URL, API key từ cấu hình/biến môi trường; hỗ trợ gọi theo lô, timeout và retry tối đa 3 lần.
- */
+// Gọi HTTP API của Gemini, Ollama hoặc OpenAI-compatible theo lô, có timeout và retry.
 @Service
-@ConditionalOnExpression("'${embedding.provider:fake}' == 'ollama' or '${embedding.provider:fake}' == 'openai'")
+@ConditionalOnExpression("'${embedding.provider:fake}' == 'ollama' or '${embedding.provider:fake}' == 'openai' "
+        + "or '${embedding.provider:fake}' == 'gemini'")
 public class HttpEmbeddingService implements EmbeddingService {
 
     private static final Logger log = LoggerFactory.getLogger(HttpEmbeddingService.class);
@@ -32,31 +34,49 @@ public class HttpEmbeddingService implements EmbeddingService {
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
-    private final String provider;
+    private final boolean gemini;
+    private final boolean openAi;
     private final String baseUrl;
     private final String model;
     private final String apiKey;
     private final int dimension;
     private final int batchSize;
     private final Duration timeout;
+    private final long nanosPerGeminiInput;
+    private final Duration maxGeminiRetryDelay;
+    private long nextGeminiRequestNanos = System.nanoTime();
 
     public HttpEmbeddingService(
             ObjectMapper objectMapper,
             @Value("${embedding.provider:ollama}") String provider,
-            @Value("${embedding.base-url:http://localhost:11434}") String baseUrl,
-            @Value("${embedding.model:bge-m3}") String model,
+            @Value("${embedding.base-url:}") String baseUrl,
+            @Value("${embedding.model:}") String model,
             @Value("${embedding.api-key:}") String apiKey,
+            @Value("${llm.api-key:}") String fallbackLlmApiKey,
             @Value("${embedding.dimension:1024}") int dimension,
             @Value("${embedding.batch-size:16}") int batchSize,
-            @Value("${embedding.timeout-ms:15000}") long timeoutMs
+            @Value("${embedding.timeout-ms:15000}") long timeoutMs,
+            @Value("${embedding.gemini-inputs-per-minute:0}") int geminiInputsPerMinute,
+            @Value("${embedding.gemini-max-retry-delay-seconds:3}") long geminiMaxRetryDelaySeconds
     ) {
         this.objectMapper = objectMapper;
-        this.provider = provider;
-        this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
-        this.model = model;
-        this.apiKey = apiKey;
+        this.gemini = "gemini".equalsIgnoreCase(provider);
+        this.openAi = "openai".equalsIgnoreCase(provider);
+        String resolvedBaseUrl = baseUrl.isBlank()
+                ? (gemini ? "https://generativelanguage.googleapis.com" : "http://localhost:11434")
+                : baseUrl;
+        this.baseUrl = resolvedBaseUrl.endsWith("/")
+                ? resolvedBaseUrl.substring(0, resolvedBaseUrl.length() - 1) : resolvedBaseUrl;
+        this.model = model.isBlank() ? (gemini ? "gemini-embedding-001" : "bge-m3") : model;
+        this.apiKey = gemini && (apiKey == null || apiKey.isBlank()) ? fallbackLlmApiKey : apiKey;
         this.dimension = dimension;
-        this.batchSize = Math.max(1, batchSize);
+        this.batchSize = Math.max(1, gemini && geminiInputsPerMinute > 0
+                ? Math.min(batchSize, geminiInputsPerMinute)
+                : batchSize);
+        this.nanosPerGeminiInput = gemini && geminiInputsPerMinute > 0
+                ? Duration.ofMinutes(1).toNanos() / geminiInputsPerMinute
+                : 0;
+        this.maxGeminiRetryDelay = Duration.ofSeconds(geminiMaxRetryDelaySeconds);
         this.timeout = Duration.ofMillis(timeoutMs);
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(this.timeout)
@@ -95,16 +115,31 @@ public class HttpEmbeddingService implements EmbeddingService {
 
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             try {
+                if (nanosPerGeminiInput > 0) {
+                    awaitGeminiRequestSlot(batch.size());
+                }
                 return executeRequest(batch);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Bị ngắt khi gọi embedding API", e);
             } catch (Exception e) {
+                if (e instanceof EmbeddingQuotaException quota
+                        && (attempt == MAX_ATTEMPTS || quota.retryDelay().compareTo(maxGeminiRetryDelay) > 0)) {
+                    log.warn("Gemini HTTP 429: dừng thử lại embedding ở lần {}/{}. {}",
+                            attempt, MAX_ATTEMPTS, quota.getMessage());
+                    throw quota;
+                }
                 lastException = e;
                 if (attempt == MAX_ATTEMPTS) {
                     break;
                 }
+                Duration delay = e instanceof EmbeddingQuotaException quota
+                        ? quota.retryDelay()
+                        : Duration.ofMillis(backoffMs);
                 log.warn("Gọi embedding API thất bại (lần {}/{}), thử lại sau {} ms: {}",
-                        attempt, MAX_ATTEMPTS, backoffMs, e.getMessage());
+                        attempt, MAX_ATTEMPTS, delay.toMillis(), e.getMessage());
                 try {
-                    Thread.sleep(backoffMs);
+                    Thread.sleep(delay);
                 } catch (InterruptedException ie) {
                     Thread.currentThread().interrupt();
                     throw new IllegalStateException("Bị ngắt khi chờ retry embedding API", ie);
@@ -115,13 +150,32 @@ public class HttpEmbeddingService implements EmbeddingService {
         throw new IllegalStateException("Không thể gọi embedding API sau " + MAX_ATTEMPTS + " lần thử", lastException);
     }
 
+    private synchronized void awaitGeminiRequestSlot(int inputCount) throws InterruptedException {
+        long waitNanos = nextGeminiRequestNanos - System.nanoTime();
+        while (waitNanos > 0) {
+            Thread.sleep(Duration.ofNanos(waitNanos));
+            waitNanos = nextGeminiRequestNanos - System.nanoTime();
+        }
+        nextGeminiRequestNanos = System.nanoTime() + nanosPerGeminiInput * inputCount;
+    }
+
     private List<float[]> executeRequest(List<String> batch) throws IOException, InterruptedException {
-        boolean isOpenAi = "openai".equalsIgnoreCase(provider);
-        String endpoint = isOpenAi ? baseUrl + "/v1/embeddings" : baseUrl + "/api/embed";
-        String body = objectMapper.writeValueAsString(Map.of(
-                "model", model,
-                "input", batch
-        ));
+        String endpoint;
+        Map<String, ?> payload;
+        if (gemini) {
+            String modelPath = model.startsWith("models/") ? model : "models/" + model;
+            endpoint = baseUrl + "/v1beta/" + modelPath + ":batchEmbedContents";
+            payload = Map.of("requests", batch.stream()
+                    .map(text -> Map.of(
+                            "model", modelPath,
+                            "content", Map.of("parts", List.of(Map.of("text", text))),
+                            "outputDimensionality", dimension))
+                    .toList());
+        } else {
+            endpoint = baseUrl + (openAi ? "/v1/embeddings" : "/api/embed");
+            payload = Map.of("model", model, "input", batch);
+        }
+        String body = objectMapper.writeValueAsString(payload);
 
         HttpRequest.Builder reqBuilder = HttpRequest.newBuilder()
                 .uri(URI.create(endpoint))
@@ -130,16 +184,79 @@ public class HttpEmbeddingService implements EmbeddingService {
                 .POST(HttpRequest.BodyPublishers.ofString(body));
 
         if (apiKey != null && !apiKey.isBlank()) {
-            reqBuilder.header("Authorization", "Bearer " + apiKey);
+            if (gemini) {
+                reqBuilder.header("x-goog-api-key", apiKey);
+            } else {
+                reqBuilder.header("Authorization", "Bearer " + apiKey);
+            }
         }
 
         HttpResponse<String> response = httpClient.send(reqBuilder.build(), HttpResponse.BodyHandlers.ofString());
+        if (gemini && response.statusCode() == 429) {
+            throw new EmbeddingQuotaException(geminiRetryDelay(response));
+        }
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new IOException("Embedding API trả mã lỗi HTTP " + response.statusCode() + ": " + response.body());
         }
 
         JsonNode root = objectMapper.readTree(response.body());
-        return isOpenAi ? parseOpenAiResponse(root, batch.size()) : parseOllamaResponse(root, batch.size());
+        if (gemini) {
+            return parseGeminiResponse(root, batch.size());
+        }
+        return openAi ? parseOpenAiResponse(root, batch.size()) : parseOllamaResponse(root, batch.size());
+    }
+
+    private Duration geminiRetryDelay(HttpResponse<String> response) {
+        Duration delay = Duration.ZERO;
+        String retryAfter = response.headers().firstValue("Retry-After").orElse("").trim();
+        if (!retryAfter.isEmpty()) {
+            try {
+                delay = Duration.ofSeconds(Long.parseLong(retryAfter));
+            } catch (NumberFormatException e) {
+                try {
+                    Instant retryAt = ZonedDateTime.parse(retryAfter, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
+                    delay = Duration.between(Instant.now(), retryAt);
+                } catch (DateTimeParseException ignored) {
+                    // Dùng RetryInfo nếu header không hợp lệ.
+                }
+            }
+        }
+        try {
+            for (JsonNode detail : objectMapper.readTree(response.body()).path("error").path("details")) {
+                String retryDelay = detail.path("retryDelay").asText();
+                if ("type.googleapis.com/google.rpc.RetryInfo".equals(detail.path("@type").asText())
+                        && retryDelay.endsWith("s")) {
+                    Duration suggested = Duration.parse("PT" + retryDelay);
+                    if (suggested.compareTo(delay) > 0) {
+                        delay = suggested;
+                    }
+                }
+            }
+        } catch (IOException | DateTimeParseException ignored) {
+            // Dùng Retry-After hoặc thời gian chờ mặc định nếu body không hợp lệ.
+        }
+        return delay.isPositive() ? delay : Duration.ofMinutes(1);
+    }
+
+    private List<float[]> parseGeminiResponse(JsonNode root, int expectedCount) throws IOException {
+        JsonNode embeddings = root.path("embeddings");
+        if (!embeddings.isArray() || embeddings.size() != expectedCount) {
+            throw new IOException("Phản hồi Gemini không hợp lệ: số vector không khớp");
+        }
+        List<float[]> vectors = new ArrayList<>(expectedCount);
+        for (JsonNode item : embeddings) {
+            JsonNode values = item.path("values");
+            if (!values.isArray() || values.size() != dimension) {
+                throw new IOException("Phản hồi Gemini không hợp lệ: chiều vector phải là " + dimension);
+            }
+            for (JsonNode value : values) {
+                if (!value.isNumber() || !Float.isFinite(value.floatValue())) {
+                    throw new IOException("Phản hồi Gemini chứa giá trị vector không hợp lệ");
+                }
+            }
+            vectors.add(toFloatArray(values));
+        }
+        return vectors;
     }
 
     private List<float[]> parseOllamaResponse(JsonNode root, int expectedCount) throws IOException {
