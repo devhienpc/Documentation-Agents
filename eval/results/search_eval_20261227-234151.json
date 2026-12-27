@@ -1,0 +1,181 @@
+{
+  "metadata" : {
+    "runTimestamp" : "2026-12-27 23:41:24",
+    "questionSourceLabel" : "CÂU MẪU (giữ nguyên bộ 25 câu mẫu từ eval/questions.json do chưa có bộ câu hỏi thật cho dự án mới)",
+    "embeddingModel" : "gemini (gemini-embedding-001)",
+    "vectorDbName" : "Qdrant (collection: docs_chunks_t1_01_gemini)",
+    "searchSource" : "json",
+    "projectId" : 1,
+    "commitSha" : "58629bb3d8713716511c1c59263c3f8c86816474",
+    "documentCount" : 189,
+    "chunkCount" : 596,
+    "maxChars" : 3000,
+    "topK" : 5
+  },
+  "overallMetrics" : {
+    "count" : 18,
+    "hitsAt1" : 12,
+    "hitAt1" : 0.6666666666666666,
+    "hitsAt3" : 16,
+    "hitAt3" : 0.8888888888888888,
+    "hitsAt5" : 17,
+    "hitAt5" : 0.9444444444444444,
+    "mrr" : 0.7796296296296297,
+    "fullCoverageCount" : 2,
+    "fullCoverageAt5" : 0.25
+  },
+  "metricsByType" : {
+    "single_file" : {
+      "count" : 10,
+      "hitsAt1" : 7,
+      "hitAt1" : 0.7,
+      "hitsAt3" : 9,
+      "hitAt3" : 0.9,
+      "hitsAt5" : 9,
+      "hitAt5" : 0.9,
+      "mrr" : 0.7833333333333333,
+      "fullCoverageCount" : null,
+      "fullCoverageAt5" : null
+    },
+    "multi_file" : {
+      "count" : 8,
+      "hitsAt1" : 5,
+      "hitAt1" : 0.625,
+      "hitsAt3" : 7,
+      "hitAt3" : 0.875,
+      "hitsAt5" : 8,
+      "hitAt5" : 1.0,
+      "mrr" : 0.775,
+      "fullCoverageCount" : 2,
+      "fullCoverageAt5" : 0.25
+    }
+  },
+  "trapResults" : [ {
+    "id" : "q19",
+    "question" : "Cổng thanh toán VNPay và Stripe được cấu hình ở file nào?",
+    "topScore" : 0.6151334,
+    "topDocId" : "doc_fn_src_components_modals_settings_modal_panel_sidebar",
+    "topDocTitle" : "PanelSidebar"
+  }, {
+    "id" : "q20",
+    "question" : "Hệ thống xử lý WebSocket realtime notification như thế nào?",
+    "topScore" : 0.6240673,
+    "topDocId" : "doc_fn_src_components_modals_settings_modal_panel_notifications",
+    "topDocTitle" : "PanelNotifications"
+  }, {
+    "id" : "q21",
+    "question" : "Schema GraphQL cho bảng hóa đơn nằm ở đâu?",
+    "topScore" : 0.6063659,
+    "topDocId" : "doc_fn_src_components_views_inbox_view_inbox_view",
+    "topDocTitle" : "InboxView"
+  }, {
+    "id" : "q22",
+    "question" : "Luồng gửi email OTP xác nhận quên mật khẩu dùng SMTP server nào?",
+    "topScore" : 0.6367159,
+    "topDocId" : "doc_fn_server_routes_auth_post_api_auth_login",
+    "topDocTitle" : "POST /api/auth/login"
+  }, {
+    "id" : "q23",
+    "question" : "Cấu hình đăng nhập OAuth2 bằng Google và GitHub ở đâu?",
+    "topScore" : 0.6629544,
+    "topDocId" : "doc_fn_src_components_modals_settings_modal_panel_integrations",
+    "topDocTitle" : "PanelIntegrations"
+  }, {
+    "id" : "q24",
+    "question" : "Hệ thống lưu trữ file upload lên Amazon S3 bucket nào?",
+    "topScore" : 0.6027466,
+    "topDocId" : "doc_fn_server_routes_settings_get_api_settings_export",
+    "topDocTitle" : "Endpoint GET /api/settings/export"
+  }, {
+    "id" : "q25",
+    "question" : "Cronjob đồng bộ dữ liệu sang Elasticsearch chạy lúc mấy giờ?",
+    "topScore" : 0.60148436,
+    "topDocId" : "doc_fn_src_components_insights_insights_panel_get_week_index",
+    "topDocTitle" : "getWeekIndex"
+  } ],
+  "normalScoreDistribution" : {
+    "count" : 18,
+    "min" : 0.66732675,
+    "median" : 0.7376701999999999,
+    "max" : 0.86260104
+  },
+  "trapScoreDistribution" : {
+    "count" : 7,
+    "min" : 0.60148436,
+    "median" : 0.6151334,
+    "max" : 0.6629544
+  },
+  "thresholdSuggestion" : {
+    "separable" : true,
+    "completelySeparated" : true,
+    "suggestedThreshold" : 0.665140575,
+    "correctClassified" : 25,
+    "totalQuestions" : 25,
+    "note" : "Ngưỡng gợi ý top_score >= 0.6651 phân loại đúng 25/25 câu (hai nhóm tách hoàn toàn). Lưu ý: đây chỉ là gợi ý sơ bộ từ dữ liệu nhỏ, chưa phải kết luận cuối cùng."
+  },
+  "previousRun" : {
+    "fileName" : "search_eval_20261223-125803.json",
+    "documentCount" : 189,
+    "chunkCount" : 731,
+    "embeddingInfo" : "fake (128-dim, offline)",
+    "hitAt1" : 0.0,
+    "hitAt3" : 0.0,
+    "hitAt5" : 0.0,
+    "mrr" : 0.0,
+    "multiFileFullCoverageAt5" : 0.0
+  },
+  "missedQuestions" : [ {
+    "id" : "q02",
+    "type" : "single_file",
+    "question" : "Hệ thống sử dụng cơ chế xác thực loại nào cho API?",
+    "expectedDocIds" : [ "doc_fn_server_middleware_auth_require_auth" ],
+    "expectedSpecKeyContains" : [ "Mục đích", "Luồng xử lý" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_server_routes_auth_post_api_auth_login#0#0",
+      "docId" : "doc_fn_server_routes_auth_post_api_auth_login",
+      "specKey" : "Mục đích",
+      "score" : 0.66732675,
+      "textPreview150" : "POST /api/auth/login | server/routes/auth.js | POST /api/auth/login Mục đích: Xác thực danh tính người dùng dựa trên email và mật khẩu, cấp phát JWT t..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_api_client_get_token#0#0",
+      "docId" : "doc_fn_src_api_client_get_token",
+      "specKey" : "Mục đích",
+      "score" : 0.6638347,
+      "textPreview150" : "Hàm lấy token xác thực (getToken) | src/api/client.js | getToken Mục đích: Đọc và trả về token hiện đang được lưu trong trình duyệt của người dùng."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_src_api_client_get_token#1#0",
+      "docId" : "doc_fn_src_api_client_get_token",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.6625984,
+      "textPreview150" : "Hàm lấy token xác thực (getToken) | src/api/client.js | getToken Tham số & Giá trị trả về: Không có tham số đầu vào. Trả về giá trị chuỗi (string) của..."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_overview#0#0",
+      "docId" : "doc_overview",
+      "specKey" : "Tổng quan hệ thống",
+      "score" : 0.6544868,
+      "textPreview150" : "Tài liệu Kiến trúc Tổng quan Hệ thống TodoAppCloud | src/api/client.js | getToken, saveAuth, clearAuth Tổng quan hệ thống: Dự án TodoAppCloud là một h..."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_overview#2#0",
+      "docId" : "doc_overview",
+      "specKey" : "Các phân hệ / Module chính",
+      "score" : 0.6540828,
+      "textPreview150" : "Tài liệu Kiến trúc Tổng quan Hệ thống TodoAppCloud | src/api/client.js | getToken, saveAuth, clearAuth Các phân hệ / Module chính: Hệ thống được chia ..."
+    } ],
+    "suggestedReasons" : [ ],
+    "humanVerifiedReason" : ""
+  } ],
+  "missedByReasonGroup" : {
+    "DOC_NOT_INDEXED" : 0,
+    "IDENTIFIER_IN_QUERY" : 0,
+    "CHUNK_TOO_LONG" : 0,
+    "MULTI_DOC_PARTIAL" : 0,
+    "LANGUAGE_MISMATCH" : 0,
+    "LABEL_SUSPECT" : 0
+  },
+  "recommendations" : [ "Bộ câu hỏi hiện tại vẫn đang chứa các câu mẫu (tham chiếu doc-auth-01, doc-user-02). Nhóm nên biên soạn bộ 25 câu hỏi thật bám sát các module của dự án chính trong MySQL để phản ánh sát hơn chất lượng truy xuất.", "Dù hiện có 0 câu trượt gắn nhãn IDENTIFIER_IN_QUERY, với các truy vấn nêu đích danh tên hàm hoặc tên file (như login, auth.js), tầng Chat vẫn nên kết hợp gọi SearchFacade.findNodes / findNodesByFile bên cạnh searchDocs." ]
+}

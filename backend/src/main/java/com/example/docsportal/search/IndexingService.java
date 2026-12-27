@@ -17,15 +17,9 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-/**
- * Dịch vụ lập chỉ mục tài liệu của một dự án vào {@link VectorStore}.
- * Hỗ trợ:
- * <ul>
- *     <li>Lập chỉ mục tăng dần bằng {@code content_hash} (SHA-256): bỏ qua chunk không đổi, cập nhật chunk đổi, xóa chunk của tài liệu biến mất.</li>
- *     <li>Nhúng (embed) theo lô kích thước {@code search.index.batch-size} (mặc định 32), có thử lại và ghi log tiến độ.</li>
- *     <li>Cô lập lỗi từng tài liệu và ghi cảnh báo khi tài liệu không có {@code specs}.</li>
- * </ul>
- */
+// Lập chỉ mục tăng dần bằng content_hash, cập nhật chunk thay đổi và xóa chunk không còn tồn tại.
+// Nhúng theo search.index.batch-size, thử lại và ghi log tiến độ.
+// Cô lập lỗi từng tài liệu và ghi cảnh báo khi tài liệu không có specs.
 @Service
 public class IndexingService {
 
@@ -55,9 +49,7 @@ public class IndexingService {
         this.batchSize = batchSize > 0 ? batchSize : DEFAULT_BATCH_SIZE;
     }
 
-    /**
-     * Constructor thuận tiện cho unit test (dùng kích thước lô mặc định 32).
-     */
+    // Constructor cho unit test, dùng kích thước lô mặc định 32.
     public IndexingService(
             DocumentSource documentSource,
             Chunker chunker,
@@ -67,15 +59,11 @@ public class IndexingService {
         this(documentSource, chunker, embeddingService, vectorStore, DEFAULT_BATCH_SIZE);
     }
 
-    /**
-     * Lỗi phát sinh khi lập chỉ mục một tài liệu cụ thể.
-     */
+    // Lỗi phát sinh khi lập chỉ mục một tài liệu cụ thể.
     public record FailedDocError(String docId, String message) {
     }
 
-    /**
-     * Thống kê đầy đủ kết quả sau khi chạy lập chỉ mục dự án.
-     */
+    // Thống kê sau khi lập chỉ mục dự án.
     public record IndexStats(
             int totalDocuments,
             int indexedDocuments,
@@ -91,9 +79,7 @@ public class IndexingService {
     ) {
     }
 
-    /**
-     * Lập chỉ mục toàn bộ tài liệu của dự án tại {@code commitSha}.
-     */
+    // Lập chỉ mục toàn bộ tài liệu của dự án tại commitSha.
     public IndexStats indexProject(Long projectId, String commitSha) {
         if (projectId == null) {
             throw new IllegalArgumentException("projectId không được null");
@@ -246,6 +232,8 @@ public class IndexingService {
                 }
                 vectorStore.upsert(chunkVectors);
                 return;
+            } catch (EmbeddingQuotaException ex) {
+                throw ex;
             } catch (Exception ex) {
                 lastEx = ex;
                 if (attempt == MAX_BATCH_ATTEMPTS) {

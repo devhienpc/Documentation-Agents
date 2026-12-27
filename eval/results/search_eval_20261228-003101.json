@@ -1,0 +1,171 @@
+{
+  "metadata" : {
+    "runTimestamp" : "2026-12-28 00:30:29",
+    "questionSourceLabel" : "CÂU MẪU (giữ nguyên bộ 25 câu mẫu từ eval/questions.json do chưa có bộ câu hỏi thật cho dự án mới)",
+    "embeddingModel" : "gemini (gemini-embedding-001)",
+    "vectorDbName" : "Qdrant (collection: docs_chunks_t1_01_acceptance_20261228)",
+    "searchSource" : "json",
+    "projectId" : 1,
+    "commitSha" : "58629bb3d8713716511c1c59263c3f8c86816474",
+    "documentCount" : 189,
+    "chunkCount" : 731,
+    "maxChars" : 1200,
+    "topK" : 5
+  },
+  "overallMetrics" : {
+    "count" : 18,
+    "hitsAt1" : 12,
+    "hitAt1" : 0.6666666666666666,
+    "hitsAt3" : 15,
+    "hitAt3" : 0.8333333333333334,
+    "hitsAt5" : 17,
+    "hitAt5" : 0.9444444444444444,
+    "mrr" : 0.7472222222222222,
+    "fullCoverageCount" : 1,
+    "fullCoverageAt5" : 0.125
+  },
+  "metricsByType" : {
+    "single_file" : {
+      "count" : 10,
+      "hitsAt1" : 7,
+      "hitAt1" : 0.7,
+      "hitsAt3" : 10,
+      "hitAt3" : 1.0,
+      "hitsAt5" : 10,
+      "hitAt5" : 1.0,
+      "mrr" : 0.8,
+      "fullCoverageCount" : null,
+      "fullCoverageAt5" : null
+    },
+    "multi_file" : {
+      "count" : 8,
+      "hitsAt1" : 5,
+      "hitAt1" : 0.625,
+      "hitsAt3" : 5,
+      "hitAt3" : 0.625,
+      "hitsAt5" : 7,
+      "hitAt5" : 0.875,
+      "mrr" : 0.68125,
+      "fullCoverageCount" : 1,
+      "fullCoverageAt5" : 0.125
+    }
+  },
+  "trapResults" : [ {
+    "id" : "q19",
+    "question" : "Cổng thanh toán VNPay và Stripe được cấu hình ở file nào?",
+    "topScore" : 0.6163647,
+    "topDocId" : "doc_fn_src_components_modals_settings_modal_panel_general",
+    "topDocTitle" : "PanelGeneral"
+  }, {
+    "id" : "q20",
+    "question" : "Hệ thống xử lý WebSocket realtime notification như thế nào?",
+    "topScore" : 0.61617625,
+    "topDocId" : "doc_fn_src_components_modals_settings_modal_panel_notifications",
+    "topDocTitle" : "PanelNotifications"
+  }, {
+    "id" : "q21",
+    "question" : "Schema GraphQL cho bảng hóa đơn nằm ở đâu?",
+    "topScore" : 0.60671973,
+    "topDocId" : "doc_fn_src_components_views_board_view_board_view",
+    "topDocTitle" : "Giao diện bảng công việc"
+  }, {
+    "id" : "q22",
+    "question" : "Luồng gửi email OTP xác nhận quên mật khẩu dùng SMTP server nào?",
+    "topScore" : 0.6335413,
+    "topDocId" : "doc_fn_server_routes_auth_post_api_auth_login",
+    "topDocTitle" : "Xử lý đăng nhập tài khoản"
+  }, {
+    "id" : "q23",
+    "question" : "Cấu hình đăng nhập OAuth2 bằng Google và GitHub ở đâu?",
+    "topScore" : 0.63531315,
+    "topDocId" : "doc_fn_src_api_client_save_auth",
+    "topDocTitle" : "saveAuth"
+  }, {
+    "id" : "q24",
+    "question" : "Hệ thống lưu trữ file upload lên Amazon S3 bucket nào?",
+    "topScore" : 0.6017475,
+    "topDocId" : "doc_fn_src_hooks_use_settings_use_settings_export_backup",
+    "topDocTitle" : "Xuất tệp sao lưu cấu hình hệ thống"
+  }, {
+    "id" : "q25",
+    "question" : "Cronjob đồng bộ dữ liệu sang Elasticsearch chạy lúc mấy giờ?",
+    "topScore" : 0.58980036,
+    "topDocId" : "doc_fn_src_components_views_upcoming_view_start_of_week",
+    "topDocTitle" : "Tính ngày đầu tuần cho UpcomingView"
+  } ],
+  "normalScoreDistribution" : {
+    "count" : 18,
+    "min" : 0.66789496,
+    "median" : 0.73868253,
+    "max" : 0.84850806
+  },
+  "trapScoreDistribution" : {
+    "count" : 7,
+    "min" : 0.58980036,
+    "median" : 0.61617625,
+    "max" : 0.63531315
+  },
+  "thresholdSuggestion" : {
+    "separable" : true,
+    "completelySeparated" : true,
+    "suggestedThreshold" : 0.651604055,
+    "correctClassified" : 25,
+    "totalQuestions" : 25,
+    "note" : "Ngưỡng gợi ý top_score >= 0.6516 phân loại đúng 25/25 câu (hai nhóm tách hoàn toàn). Lưu ý: đây chỉ là gợi ý sơ bộ từ dữ liệu nhỏ, chưa phải kết luận cuối cùng."
+  },
+  "previousRun" : null,
+  "missedQuestions" : [ {
+    "id" : "q11",
+    "type" : "multi_file",
+    "question" : "Sau khi login thành công lấy JWT Bearer token thì gọi endpoint nào để xem profile và frontend tải thông tin đó ở đâu?",
+    "expectedDocIds" : [ "doc_fn_server_routes_settings_get_api_settings", "doc_fn_src_hooks_use_settings_use_settings_reload" ],
+    "expectedSpecKeyContains" : [ "Mục đích", "Luồng xử lý" ],
+    "top5" : [ {
+      "rank" : 1,
+      "chunkId" : "doc_fn_src_api_client_load_saved_auth#2#0",
+      "docId" : "doc_fn_src_api_client_load_saved_auth",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.6848588,
+      "textPreview150" : "loadSavedAuth | src/api/client.js | loadSavedAuth Luồng xử lý & Gọi hàm: Lấy `token` và `raw` user từ `localStorage`. Kiểm tra sự tồn tại của cả hai. ..."
+    }, {
+      "rank" : 2,
+      "chunkId" : "doc_fn_src_app_app_handle_authenticated#1#0",
+      "docId" : "doc_fn_src_app_app_handle_authenticated",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.6814115,
+      "textPreview150" : "App.handleAuthenticated | src/App.jsx | App.handleAuthenticated Tham số & Giá trị trả về: Nhận vào `authData` (object chứa thông tin người dùng và tok..."
+    }, {
+      "rank" : 3,
+      "chunkId" : "doc_fn_server_middleware_auth_require_auth#2#0",
+      "docId" : "doc_fn_server_middleware_auth_require_auth",
+      "specKey" : "Luồng xử lý & Gọi hàm",
+      "score" : 0.67985463,
+      "textPreview150" : "Middleware xác thực yêu cầu | server/middleware/auth.js | requireAuth Luồng xử lý & Gọi hàm: Đọc header `authorization`, kiểm tra tiền tố `Bearer `. C..."
+    }, {
+      "rank" : 4,
+      "chunkId" : "doc_fn_src_api_client_get_token#0#0",
+      "docId" : "doc_fn_src_api_client_get_token",
+      "specKey" : "Mục đích",
+      "score" : 0.67894036,
+      "textPreview150" : "getToken | src/api/client.js | getToken Mục đích: Truy xuất token để đính kèm vào các yêu cầu HTTP API."
+    }, {
+      "rank" : 5,
+      "chunkId" : "doc_fn_src_api_client_get_token#1#0",
+      "docId" : "doc_fn_src_api_client_get_token",
+      "specKey" : "Tham số & Giá trị trả về",
+      "score" : 0.67819583,
+      "textPreview150" : "getToken | src/api/client.js | getToken Tham số & Giá trị trả về: Không có tham số -&gt; string | null"
+    } ],
+    "suggestedReasons" : [ ],
+    "humanVerifiedReason" : ""
+  } ],
+  "missedByReasonGroup" : {
+    "DOC_NOT_INDEXED" : 0,
+    "IDENTIFIER_IN_QUERY" : 0,
+    "CHUNK_TOO_LONG" : 0,
+    "MULTI_DOC_PARTIAL" : 0,
+    "LANGUAGE_MISMATCH" : 0,
+    "LABEL_SUSPECT" : 0
+  },
+  "recommendations" : [ "Bộ câu hỏi hiện tại vẫn đang chứa các câu mẫu (tham chiếu doc-auth-01, doc-user-02). Nhóm nên biên soạn bộ 25 câu hỏi thật bám sát các module của dự án chính trong MySQL để phản ánh sát hơn chất lượng truy xuất.", "Dù hiện có 0 câu trượt gắn nhãn IDENTIFIER_IN_QUERY, với các truy vấn nêu đích danh tên hàm hoặc tên file (như login, auth.js), tầng Chat vẫn nên kết hợp gọi SearchFacade.findNodes / findNodesByFile bên cạnh searchDocs." ]
+}
