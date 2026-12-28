@@ -13,6 +13,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import com.example.docsportal.code.DriftAnalysisService;
+import com.example.docsportal.code.DriftDiffException;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.PathVariable;
 import com.fasterxml.jackson.annotation.JsonAlias;
 
@@ -236,5 +239,14 @@ public class ProjectController {
         response.put("diff", result.diff());
 
         return response;
+    }
+
+    @ExceptionHandler(DriftDiffException.class)
+    public ResponseEntity<Map<String, Object>> handleDriftDiffException(DriftDiffException ex) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("error_code", ex.getErrorCode());
+        body.put("error", ex.getMessage());
+        body.put("message", ex.getMessage());
+        return ResponseEntity.status(ex.getHttpStatus()).body(body);
     }
 }

@@ -100,7 +100,7 @@ public class CodeSourceService {
                     "--no-checkout",
                     repoUrl,
                     tempCloneDir.toString()
-            ));
+            ), repoUrl, null);
 
             runCommand(List.of(
                     "git",
@@ -109,7 +109,7 @@ public class CodeSourceService {
                     "checkout",
                     "--detach",
                     commitSha
-            ));
+            ), repoUrl, commitSha);
 
             if (projectId != null) {
                 saveDirectoryToDb(
@@ -130,22 +130,19 @@ public class CodeSourceService {
                 );
             }
 
+        } catch (DriftDiffException ex) {
+            throw ex;
+
         } catch (InterruptedException ex) {
             Thread.currentThread().interrupt();
 
-            throw new IllegalStateException(
-                    "Quá trình đồng bộ source code bị gián đoạn",
+            throw DriftDiffException.githubUnavailable(
+                    "Quá trình đồng bộ source code bị gián đoạn.",
                     ex
             );
 
         } catch (IOException ex) {
-            throw new IllegalStateException(
-                    "Lỗi tải/checkout mã nguồn cho repo="
-                            + repoUrl
-                            + ", commit="
-                            + commitSha,
-                    ex
-            );
+            throw GitErrorClassifier.classify(ex.getMessage(), repoUrl, commitSha, ex);
 
         } finally {
             SourceFileProcessor.deleteTempDirQuietly(tempCloneDir);
@@ -300,9 +297,12 @@ public class CodeSourceService {
         return commitSha.replaceAll("[^a-zA-Z0-9._-]", "_");
     }
 
-    private void runCommand(List<String> command) throws IOException, InterruptedException {
+    private void runCommand(List<String> command, String repoUrl, String commitSha)
+            throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
+        // Tránh git treo chờ nhập username/password khi repo hoặc fork không công khai
+        pb.environment().put("GIT_TERMINAL_PROMPT", "0");
         Process process = pb.start();
 
         StringBuilder output = new StringBuilder();
@@ -316,13 +316,11 @@ public class CodeSourceService {
 
         if (!process.waitFor(GIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             process.destroyForcibly();
-            throw new IOException("Lệnh git quá thời gian cho phép: " + String.join(" ", command));
+            throw GitErrorClassifier.classifyTimeout(repoUrl, commitSha, null);
         }
 
         if (process.exitValue() != 0) {
-            throw new IOException(
-                    "Lệnh git thất bại (" + process.exitValue() + "): " + String.join(" ", command) + "\n" + output
-            );
+            throw GitErrorClassifier.classify(output.toString(), repoUrl, commitSha, null);
         }
     }
 }

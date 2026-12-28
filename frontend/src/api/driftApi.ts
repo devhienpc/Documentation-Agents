@@ -1,4 +1,5 @@
 import { ApiError, apiFetch } from './client';
+import type { JobProgress } from '../types/docs';
 
 export interface DriftAlertItem {
   id: number;
@@ -16,11 +17,51 @@ export interface DriftAlertItem {
   reason: string;
   createdAt?: string;
   updatedAt?: string;
+  updateJobId?: string;
+  updateErrorCode?: string;
+  updateErrorMessage?: string;
+}
+
+export interface DriftUpdateStatusResponse {
+  project_id: number;
+  alert_id: number;
+  doc_id?: string;
+  job_id?: string | null;
+  status: string; // 'UPDATING' | 'RESOLVED' | 'FAILED' | 'OPEN'
+  alert_status?: string;
+  commit_sha?: string;
+  progress?: JobProgress;
+  error_code?: string | null;
+  error_message?: string | null;
+  message?: string | null;
 }
 
 export interface DriftAlertsResult {
   alerts: DriftAlertItem[];
   usingMock: boolean;
+}
+
+export const DRIFT_ERROR_LABELS: Record<string, string> = {
+  GITHUB_UNAVAILABLE: 'GitHub không khả dụng / repo riêng tư',
+  NOT_FOUND: 'Không tìm thấy repository hoặc commit',
+  GITHUB_RATE_LIMITED: 'Bị giới hạn tần suất GitHub (Rate limit)',
+  DIFF_TRUNCATED: 'Diff quá lớn, đã bị cắt',
+  INTERRUPTED_BY_RESTART: 'Gián đoạn do máy chủ khởi động lại',
+  UPDATE_TIMEOUT: 'Quá thời gian chờ cập nhật',
+  UPDATE_INTERRUPTED: 'Tiến trình cập nhật bị gián đoạn',
+  UPDATE_VALIDATION_FAILED: 'Dữ liệu phân tích không hợp lệ',
+  GROUP21_CONFIG_ERROR: 'Lỗi cấu hình dịch vụ Nhóm 2.1',
+};
+
+export function formatDriftErrorLabel(errorCode?: string | null): string | null {
+  if (!errorCode) {
+    return null;
+  }
+  const normalized = errorCode.trim().toUpperCase();
+  if (!normalized) {
+    return null;
+  }
+  return DRIFT_ERROR_LABELS[normalized] ?? normalized;
 }
 
 export const MOCK_DRIFT_ALERTS: DriftAlertItem[] = [
@@ -87,6 +128,24 @@ function normalizeAlerts(raw: unknown): DriftAlertItem[] {
       reason: String(item.reason ?? 'Mã nguồn liên kết với tài liệu này đã có thay đổi mới.'),
       createdAt: typeof item.createdAt === 'string' ? item.createdAt : undefined,
       updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : undefined,
+      updateJobId:
+        typeof item.updateJobId === 'string'
+          ? item.updateJobId
+          : typeof item.update_job_id === 'string'
+            ? item.update_job_id
+            : undefined,
+      updateErrorCode:
+        typeof item.updateErrorCode === 'string'
+          ? item.updateErrorCode
+          : typeof item.update_error_code === 'string'
+            ? item.update_error_code
+            : undefined,
+      updateErrorMessage:
+        typeof item.updateErrorMessage === 'string'
+          ? item.updateErrorMessage
+          : typeof item.update_error_message === 'string'
+            ? item.update_error_message
+            : undefined,
     }))
     .filter((item) => Number.isFinite(item.id));
 }
@@ -131,23 +190,52 @@ export async function refreshDriftAlert(
   projectId: string | number,
   alertId: number,
   isMockMode: boolean
-): Promise<void> {
+): Promise<DriftUpdateStatusResponse> {
   if (isMockMode) {
     await new Promise((resolve) => setTimeout(resolve, 900));
-    return;
+    return {
+      project_id: Number(projectId),
+      alert_id: alertId,
+      status: 'RESOLVED',
+      alert_status: 'RESOLVED',
+      progress: { stage: 'done', percent: 100, message: 'Đã cập nhật tài liệu mẫu.' },
+    };
   }
 
   const id = encodeURIComponent(String(projectId));
   try {
-    await apiFetch<unknown>(`/api/projects/${id}/drift-alerts/${alertId}/update`, {
-      method: 'POST',
-    });
+    return await apiFetch<DriftUpdateStatusResponse>(
+      `/api/projects/${id}/drift-alerts/${alertId}/update`,
+      { method: 'POST' }
+    );
   } catch (err) {
-    if (err instanceof ApiError && err.kind === 'not_found') {
-      await apiFetch<unknown>(`/api/v1/projects/${id}/drift-alerts/${alertId}/update`, {
-        method: 'POST',
-      });
-      return;
+    if (err instanceof ApiError && err.kind === 'not_found' && !err.errorCode) {
+      return await apiFetch<DriftUpdateStatusResponse>(
+        `/api/v1/projects/${id}/drift-alerts/${alertId}/update`,
+        { method: 'POST' }
+      );
+    }
+    throw err;
+  }
+}
+
+export async function fetchDriftUpdateStatus(
+  projectId: string | number,
+  alertId: number,
+  signal?: AbortSignal
+): Promise<DriftUpdateStatusResponse> {
+  const id = encodeURIComponent(String(projectId));
+  try {
+    return await apiFetch<DriftUpdateStatusResponse>(
+      `/api/projects/${id}/drift-alerts/${alertId}/update-status`,
+      { signal }
+    );
+  } catch (err) {
+    if (err instanceof ApiError && err.kind === 'not_found' && !err.errorCode) {
+      return await apiFetch<DriftUpdateStatusResponse>(
+        `/api/v1/projects/${id}/drift-alerts/${alertId}/update-status`,
+        { signal }
+      );
     }
     throw err;
   }

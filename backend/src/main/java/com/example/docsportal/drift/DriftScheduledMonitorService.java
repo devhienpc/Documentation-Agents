@@ -1,5 +1,6 @@
 package com.example.docsportal.drift;
 
+import com.example.docsportal.code.GitErrorClassifier;
 import com.example.docsportal.code.DriftAnalysisService;
 import com.example.docsportal.code.DriftAnalysisService.DriftResult;
 import org.slf4j.Logger;
@@ -402,6 +403,7 @@ public class DriftScheduledMonitorService {
                 "git", "ls-remote", repoUrl, "refs/heads/" + branch
         );
         pb.redirectErrorStream(true);
+        pb.environment().put("GIT_TERMINAL_PROMPT", "0");
         Process process = pb.start();
 
         StringBuilder output = new StringBuilder();
@@ -415,11 +417,11 @@ public class DriftScheduledMonitorService {
 
         if (!process.waitFor(GIT_LS_REMOTE_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             process.destroyForcibly();
-            throw new IOException("git ls-remote quá thời gian cho phép cho " + repoUrl);
+            throw GitErrorClassifier.classifyTimeout(repoUrl, null, null);
         }
 
         if (process.exitValue() != 0) {
-            throw new IOException("git ls-remote thất bại (" + process.exitValue() + "): " + output.toString().trim());
+            throw GitErrorClassifier.classify(output.toString(), repoUrl, null, null);
         }
 
         return parseGitLsRemoteOutput(output.toString());

@@ -40,18 +40,21 @@ export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   readonly status?: number;
   readonly retryAfterSeconds?: number;
+  readonly errorCode?: string;
 
   constructor(
     kind: ApiErrorKind,
     message: string,
     status?: number,
-    retryAfterSeconds?: number
+    retryAfterSeconds?: number,
+    errorCode?: string
   ) {
     super(message);
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.errorCode = errorCode;
   }
 }
 
@@ -87,19 +90,37 @@ export function buildAuthHeaders(extraHeaders?: HeadersInit, includeJsonContentT
   return headers;
 }
 
-export async function extractServerErrorMessage(response: Response): Promise<string> {
+export async function extractServerError(
+  response: Response
+): Promise<{ message: string; errorCode?: string }> {
   try {
-    const errJson = (await response.json()) as { message?: unknown; error?: unknown };
+    const errJson = (await response.json()) as {
+      message?: unknown;
+      error?: unknown;
+      error_code?: unknown;
+      errorCode?: unknown;
+    };
+    const errorCode =
+      typeof errJson?.error_code === 'string' && errJson.error_code.trim()
+        ? errJson.error_code.trim()
+        : typeof errJson?.errorCode === 'string' && errJson.errorCode.trim()
+          ? errJson.errorCode.trim()
+          : undefined;
     if (typeof errJson?.message === 'string' && errJson.message.trim()) {
-      return errJson.message.trim();
+      return { message: errJson.message.trim(), errorCode };
     }
     if (typeof errJson?.error === 'string' && errJson.error.trim()) {
-      return errJson.error.trim();
+      return { message: errJson.error.trim(), errorCode };
     }
+    return { message: '', errorCode };
   } catch {
     // Bỏ qua nếu body lỗi không phải JSON
   }
-  return '';
+  return { message: '' };
+}
+
+export async function extractServerErrorMessage(response: Response): Promise<string> {
+  return (await extractServerError(response)).message;
 }
 
 export interface ApiFetchOptions extends RequestInit {
@@ -113,7 +134,8 @@ export function handleHttpFailure(
   path: string,
   serverMsg: string,
   retryAfterHeader?: string | null,
-  suppressForbiddenBanner = false
+  suppressForbiddenBanner = false,
+  errorCode?: string
 ): never {
   if (status === 401) {
     if (path.includes('/auth/login')) {
@@ -158,9 +180,10 @@ export function handleHttpFailure(
     const retryAfterSeconds = parseRetryAfterSeconds(retryAfterHeader, 30);
     throw new ApiError(
       'rate_limit',
-      `Dịch vụ đang bận, thử lại sau ${retryAfterSeconds} giây.`,
+      serverMsg || `Dịch vụ đang bận, thử lại sau ${retryAfterSeconds} giây.`,
       status,
-      retryAfterSeconds
+      retryAfterSeconds,
+      errorCode
     );
   }
 
@@ -169,13 +192,15 @@ export function handleHttpFailure(
       path.includes('analyze') || path.includes('/jobs/')
         ? 'Không tìm thấy endpoint phân tích.'
         : serverMsg || `Không tìm thấy dữ liệu tại ${path} (HTTP 404).`;
-    throw new ApiError('not_found', msg, 404);
+    throw new ApiError('not_found', msg, 404, undefined, errorCode);
   }
 
   throw new ApiError(
     'http',
     serverMsg || `Máy chủ phản hồi lỗi ${status} ${statusText}`.trim(),
-    status
+    status,
+    undefined,
+    errorCode
   );
 }
 
@@ -210,14 +235,15 @@ async function request<T>(base: string, path: string, options: ApiFetchOptions):
   }
 
   if (!response.ok) {
-    const serverMsg = await extractServerErrorMessage(response);
+    const { message: serverMsg, errorCode } = await extractServerError(response);
     handleHttpFailure(
       response.status,
       response.statusText,
       path,
       serverMsg,
       response.headers?.get?.('Retry-After'),
-      suppressForbiddenBanner
+      suppressForbiddenBanner,
+      errorCode
     );
   }
 

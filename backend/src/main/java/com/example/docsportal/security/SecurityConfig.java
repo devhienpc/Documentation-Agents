@@ -64,7 +64,7 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/register").permitAll()
                         .requestMatchers("/api/admin/**", "/api/users/**").hasRole("ADMIN")
                         .requestMatchers(HttpMethod.DELETE, "/api/projects/*").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/projects/analyze", "/api/projects/*/drift/check", "/api/drift/monitor/run", "/api/v1/drift/monitor/run", "/api/projects/*/drift-alerts/*/dismiss", "/api/v1/projects/*/drift-alerts/*/dismiss", "/api/projects/*/drift-alerts/dismiss-minor", "/api/v1/projects/*/drift-alerts/dismiss-minor").hasAnyRole("DEV", "ADMIN")
+                        .requestMatchers(HttpMethod.POST, "/api/projects/analyze", "/api/projects/*/drift/check", "/api/drift/monitor/run", "/api/v1/drift/monitor/run", "/api/projects/*/drift-alerts/*/update", "/api/v1/projects/*/drift-alerts/*/update", "/api/projects/*/drift-alerts/*/dismiss", "/api/v1/projects/*/drift-alerts/*/dismiss", "/api/projects/*/drift-alerts/dismiss-minor", "/api/v1/projects/*/drift-alerts/dismiss-minor").hasAnyRole("DEV", "ADMIN")
                         .requestMatchers(HttpMethod.POST, "/api/chat", "/api/projects/*/chat").hasAnyRole("DEV", "ADMIN")
                         .anyRequest().authenticated()
                 )

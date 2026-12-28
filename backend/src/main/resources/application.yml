@@ -102,10 +102,13 @@ drift:
   prompt-version: ${DRIFT_PROMPT_VERSION:drift_v2}
   temperature: ${DRIFT_TEMPERATURE:0.0}
   max-diff-chars-per-file: ${DRIFT_MAX_DIFF_CHARS_PER_FILE:6000}
+  max-diff-output-chars: ${DRIFT_MAX_DIFF_OUTPUT_CHARS:5000000}
   max-total-chars: ${DRIFT_MAX_TOTAL_CHARS:120000}
   max-doc-spec-chars: ${DRIFT_MAX_DOC_SPEC_CHARS:4000}
   prefilter:
     enabled: ${DRIFT_PREFILTER_ENABLED:true}
+  recovery:
+    enabled: ${DRIFT_RECOVERY_ENABLED:true}
   monitor:
     enabled: ${DRIFT_MONITOR_ENABLED:true}
     cron: ${DRIFT_MONITOR_CRON:0 0 0 * * *}

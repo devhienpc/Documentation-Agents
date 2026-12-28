@@ -39,32 +39,57 @@ public class DriftAlertRepository {
                 rs.getString("title"),
                 rs.getString("reason"),
                 createdAt,
-                updatedAt
+                updatedAt,
+                rs.getString("update_job_id"),
+                rs.getString("update_error_code"),
+                rs.getString("update_error_message")
         );
     };
 
     public List<DriftAlertDto> findByProjectId(Long projectId, String status) {
+        String baseSelect = """
+                SELECT a.id, a.project_id, a.alert_code, a.severity, a.status,
+                       a.doc_id, a.doc_path, a.node_id, a.file_path,
+                       a.base_commit_sha, a.head_commit_sha, a.title, a.reason,
+                       a.created_at, a.updated_at, a.update_job_id,
+                       CASE
+                           WHEN UPPER(a.status) = 'OPEN' AND UPPER(a.severity) = 'MAJOR_DRIFT' THEN (
+                               SELECT j.error_code
+                               FROM analysis_jobs j
+                               WHERE j.project_id = a.project_id
+                                 AND j.commit_sha = a.head_commit_sha
+                                 AND j.status = 'failed'
+                               ORDER BY j.id DESC
+                               LIMIT 1
+                           )
+                           ELSE NULL
+                       END AS update_error_code,
+                       CASE
+                           WHEN UPPER(a.status) = 'OPEN' AND UPPER(a.severity) = 'MAJOR_DRIFT' THEN (
+                               SELECT j.error_message
+                               FROM analysis_jobs j
+                               WHERE j.project_id = a.project_id
+                                 AND j.commit_sha = a.head_commit_sha
+                                 AND j.status = 'failed'
+                               ORDER BY j.id DESC
+                               LIMIT 1
+                           )
+                           ELSE NULL
+                       END AS update_error_message
+                FROM drift_alerts a
+                """;
+
         if (status != null && !status.isBlank()) {
-            String sql = """
-                    SELECT id, project_id, alert_code, severity, status,
-                           doc_id, doc_path, node_id, file_path,
-                           base_commit_sha, head_commit_sha, title, reason,
-                           created_at, updated_at
-                    FROM drift_alerts
-                    WHERE project_id = ? AND UPPER(status) = UPPER(?)
-                    ORDER BY CASE WHEN UPPER(severity) = 'MAJOR_DRIFT' THEN 0 ELSE 1 END, id DESC
+            String sql = baseSelect + """
+                    WHERE a.project_id = ? AND UPPER(a.status) = UPPER(?)
+                    ORDER BY CASE WHEN UPPER(a.severity) = 'MAJOR_DRIFT' THEN 0 ELSE 1 END, a.id DESC
                     """;
             return jdbcTemplate.query(sql, ROW_MAPPER, projectId, status.trim());
         }
 
-        String sql = """
-                SELECT id, project_id, alert_code, severity, status,
-                       doc_id, doc_path, node_id, file_path,
-                       base_commit_sha, head_commit_sha, title, reason,
-                       created_at, updated_at
-                FROM drift_alerts
-                WHERE project_id = ?
-                ORDER BY CASE WHEN UPPER(severity) = 'MAJOR_DRIFT' THEN 0 ELSE 1 END, id DESC
+        String sql = baseSelect + """
+                WHERE a.project_id = ?
+                ORDER BY CASE WHEN UPPER(a.severity) = 'MAJOR_DRIFT' THEN 0 ELSE 1 END, a.id DESC
                 """;
         return jdbcTemplate.query(sql, ROW_MAPPER, projectId);
     }

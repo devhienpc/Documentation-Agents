@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
@@ -28,20 +29,33 @@ public class DriftAnalysisService {
 
     private static final Logger log = LoggerFactory.getLogger(DriftAnalysisService.class);
     private static final long GIT_TIMEOUT_SECONDS = 120;
+    public static final int DEFAULT_MAX_DIFF_OUTPUT_CHARS = 5_000_000;
     private static final TypeReference<List<String>> STRING_LIST_TYPE = new TypeReference<>() {};
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
     private final Path cacheBaseDir;
+    private final int maxDiffOutputChars;
 
+    @Autowired
     public DriftAnalysisService(
             JdbcTemplate jdbcTemplate,
             ObjectMapper objectMapper,
-            @Value("${code.cache-dir:./cache/repos}") String cacheDir
+            @Value("${code.cache-dir:./cache/repos}") String cacheDir,
+            @Value("${drift.max-diff-output-chars:5000000}") int maxDiffOutputChars
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
         this.cacheBaseDir = Path.of(cacheDir);
+        this.maxDiffOutputChars = maxDiffOutputChars > 0 ? maxDiffOutputChars : DEFAULT_MAX_DIFF_OUTPUT_CHARS;
+    }
+
+    public DriftAnalysisService(
+            JdbcTemplate jdbcTemplate,
+            ObjectMapper objectMapper,
+            String cacheDir
+    ) {
+        this(jdbcTemplate, objectMapper, cacheDir, DEFAULT_MAX_DIFF_OUTPUT_CHARS);
     }
 
     public record AffectedNodeInfo(
@@ -238,20 +252,28 @@ public class DriftAnalysisService {
             tempRepoDir = Files.createTempDirectory(cacheBaseDir, "diff-");
 
             // Clone đầy đủ lịch sử cần thiết để so sánh 2 commit
-            runCommand(List.of("git", "clone", repoUrl, tempRepoDir.toString()));
-            return runCommandWithOutput(List.of(
-                    "git", "-C", tempRepoDir.toString(),
-                    "diff", "-U0", "-M",
-                    baseCommitSha, headCommitSha, "--"
-            ));
-        } catch (IOException | InterruptedException ex) {
-            if (ex instanceof InterruptedException) {
-                Thread.currentThread().interrupt();
-            }
-            throw new IllegalStateException(
-                    "Lỗi chạy git diff -U0 giữa " + baseCommitSha + " và " + headCommitSha,
+            runCommand(List.of("git", "clone", repoUrl, tempRepoDir.toString()), repoUrl, null);
+            String diffOutput = runCommandWithOutput(
+                    List.of(
+                            "git", "-C", tempRepoDir.toString(),
+                            "diff", "-U0", "-M",
+                            baseCommitSha, headCommitSha, "--"
+                    ),
+                    repoUrl,
+                    headCommitSha,
+                    maxDiffOutputChars
+            );
+            return diffOutput;
+        } catch (DriftDiffException ex) {
+            throw ex;
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw DriftDiffException.githubUnavailable(
+                    "Quá trình lấy git diff bị gián đoạn.",
                     ex
             );
+        } catch (IOException ex) {
+            throw GitErrorClassifier.classify(ex.getMessage(), repoUrl, headCommitSha, ex);
         } finally {
             SourceFileProcessor.deleteTempDirQuietly(tempRepoDir);
         }
@@ -342,33 +364,51 @@ public class DriftAnalysisService {
         return path.replace('\\', '/').replaceAll("^/+", "");
     }
 
-    private void runCommand(List<String> command) throws IOException, InterruptedException {
-        runCommandWithOutput(command);
+    private void runCommand(List<String> command, String repoUrl, String commitSha)
+            throws IOException, InterruptedException {
+        runCommandWithOutput(command, repoUrl, commitSha, 0);
     }
 
-    private String runCommandWithOutput(List<String> command) throws IOException, InterruptedException {
+    private String runCommandWithOutput(
+            List<String> command,
+            String repoUrl,
+            String commitSha,
+            int maxOutputChars
+    ) throws IOException, InterruptedException {
         ProcessBuilder pb = new ProcessBuilder(command);
         pb.redirectErrorStream(true);
+        // Tránh git treo chờ nhập username/password khi repo hoặc fork không công khai
+        pb.environment().put("GIT_TERMINAL_PROMPT", "0");
         Process process = pb.start();
 
         StringBuilder output = new StringBuilder();
+        boolean truncated = false;
         try (BufferedReader reader = new BufferedReader(
                 new InputStreamReader(process.getInputStream(), StandardCharsets.UTF_8))) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                output.append(line).append('\n');
+            char[] buf = new char[8192];
+            int n;
+            while ((n = reader.read(buf)) != -1) {
+                if (maxOutputChars > 0 && output.length() + n > maxOutputChars) {
+                    truncated = true;
+                    process.destroyForcibly();
+                    break;
+                }
+                output.append(buf, 0, n);
             }
+        }
+
+        if (truncated) {
+            process.waitFor(5, TimeUnit.SECONDS);
+            throw DriftDiffException.diffTruncated(maxOutputChars);
         }
 
         if (!process.waitFor(GIT_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
             process.destroyForcibly();
-            throw new IOException("Lệnh git quá thời gian cho phép: " + String.join(" ", command));
+            throw GitErrorClassifier.classifyTimeout(repoUrl, commitSha, null);
         }
 
         if (process.exitValue() != 0) {
-            throw new IOException(
-                    "Lệnh git thất bại (" + process.exitValue() + "): " + String.join(" ", command) + "\n" + output
-            );
+            throw GitErrorClassifier.classify(output.toString(), repoUrl, commitSha, null);
         }
         return output.toString();
     }

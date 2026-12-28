@@ -11,6 +11,8 @@ public class DriftUpdateRepository {
 
     public record UpdateJob(long projectId, String jobId, String commitSha) {}
 
+    public record JobStatusRow(String jobId, String status, String errorCode, String errorMessage) {}
+
     private final JdbcTemplate jdbc;
 
     public DriftUpdateRepository(JdbcTemplate jdbc) {
@@ -40,8 +42,9 @@ public class DriftUpdateRepository {
     public void startJob(UpdateJob job, List<Long> alertIds) {
         int retried = jdbc.update("""
                 UPDATE analysis_jobs
-                SET status = 'processing', error_code = NULL, error_message = NULL, raw_result = NULL
-                WHERE project_id = ? AND job_id = ? AND commit_sha = ? AND status = 'failed'
+                SET status = 'processing', error_code = NULL, error_message = NULL, raw_result = NULL,
+                    updated_at = CURRENT_TIMESTAMP
+                WHERE project_id = ? AND job_id = ? AND commit_sha = ?
                 """, job.projectId(), job.jobId(), job.commitSha());
         if (retried == 0) {
             jdbc.update("""
@@ -121,5 +124,87 @@ public class DriftUpdateRepository {
                 ORDER BY j.id
                 """, (rs, rowNum) -> new UpdateJob(rs.getLong("project_id"),
                 rs.getString("job_id"), rs.getString("commit_sha")));
+    }
+
+    public int resetOrphanUpdatingAlerts() {
+        return jdbc.update("""
+                UPDATE drift_alerts a
+                SET a.status = 'OPEN',
+                    a.update_job_id = NULL,
+                    a.updated_at = CURRENT_TIMESTAMP
+                WHERE a.status = 'UPDATING'
+                  AND (
+                      a.update_job_id IS NULL
+                      OR NOT EXISTS (
+                          SELECT 1 FROM analysis_jobs j
+                          WHERE j.project_id = a.project_id
+                            AND j.job_id = a.update_job_id
+                            AND j.status = 'processing'
+                      )
+                  )
+                """);
+    }
+
+    public int resetStuckProcessingProjects() {
+        return jdbc.update("""
+                UPDATE projects p
+                SET p.status = 'ready',
+                    p.updated_at = CURRENT_TIMESTAMP
+                WHERE LOWER(p.status) = 'processing'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM analysis_jobs j
+                      WHERE j.project_id = p.id
+                        AND j.status = 'processing'
+                  )
+                """);
+    }
+
+    public void restoreProjectReadyIfNoActiveJobs(long projectId) {
+        jdbc.update("""
+                UPDATE projects p
+                SET p.status = 'ready',
+                    p.updated_at = CURRENT_TIMESTAMP
+                WHERE p.id = ?
+                  AND LOWER(p.status) = 'processing'
+                  AND NOT EXISTS (
+                      SELECT 1 FROM analysis_jobs j
+                      WHERE j.project_id = p.id
+                        AND j.status = 'processing'
+                  )
+                """, projectId);
+    }
+
+    public JobStatusRow findLatestFailedJob(long projectId, String commitSha) {
+        List<JobStatusRow> rows = jdbc.query("""
+                SELECT job_id, status, error_code, error_message
+                FROM analysis_jobs
+                WHERE project_id = ?
+                  AND commit_sha = ?
+                  AND status = 'failed'
+                ORDER BY id DESC
+                LIMIT 1
+                """, (rs, rowNum) -> new JobStatusRow(
+                rs.getString("job_id"),
+                rs.getString("status"),
+                rs.getString("error_code"),
+                rs.getString("error_message")
+        ), projectId, commitSha);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    public JobStatusRow findJob(long projectId, String jobId) {
+        List<JobStatusRow> rows = jdbc.query("""
+                SELECT job_id, status, error_code, error_message
+                FROM analysis_jobs
+                WHERE project_id = ?
+                  AND job_id = ?
+                LIMIT 1
+                """, (rs, rowNum) -> new JobStatusRow(
+                rs.getString("job_id"),
+                rs.getString("status"),
+                rs.getString("error_code"),
+                rs.getString("error_message")
+        ), projectId, jobId);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 }
