@@ -201,6 +201,7 @@ public class ChatAgentService {
 
         int toolCalls = 0;
         int verifyRounds = 0;
+        int consecutiveBadOutput = 0;
         TokenCounter tokenCounter = new TokenCounter();
         FinalAnswer lastFinal = null;
 
@@ -212,11 +213,18 @@ public class ChatAgentService {
             try {
                 node = parseJsonNode(raw);
             } catch (Exception e) {
+                consecutiveBadOutput++;
+                if (consecutiveBadOutput >= 2) {
+                    throw LLMException.badOutput(
+                            "Dịch vụ AI trả về sai định dạng JSON sau khi đã thử lại. Vui lòng thử lại.", e
+                    );
+                }
                 convo.append("\n[HỆ THỐNG] Phản hồi trước không phải JSON hợp lệ. Chỉ trả về DUY NHẤT một JSON hợp lệ.\n");
                 continue;
             }
 
             if (node.has("tool")) {
+                consecutiveBadOutput = 0;
                 if (toolCalls >= MAX_TOOL_CALLS) {
                     convo.append("\n[HỆ THỐNG] Đã dùng hết ").append(MAX_TOOL_CALLS)
                             .append(" lượt gọi công cụ. KHÔNG gọi thêm. Hãy trả JSON kết quả cuối cùng ngay.\n");
@@ -235,10 +243,17 @@ public class ChatAgentService {
             }
 
             if (!node.has("answer") || !node.has("found")) {
+                consecutiveBadOutput++;
+                if (consecutiveBadOutput >= 2) {
+                    throw LLMException.badOutput(
+                            "Dịch vụ AI trả về JSON thiếu trường bắt buộc (answer/found) sau khi đã thử lại.", null
+                    );
+                }
                 convo.append("\n[HỆ THỐNG] JSON thiếu trường answer/found. Trả về đúng định dạng quy định.\n");
                 continue;
             }
 
+            consecutiveBadOutput = 0;
             FinalAnswer fa = readFinalAnswer(node);
             if (!fa.found()) {
                 return chatResponse(NOT_FOUND_MSG, List.of(), false, null, toolCalls, 0, version, tokenCounter);
@@ -483,6 +498,7 @@ public class ChatAgentService {
 
     private ChatResponse parseAndRepairJson(String raw, String originalUserPrompt, TokenCounter tokenCounter) {
         String current = raw;
+        Exception lastError = null;
         for (int attempt = 0; attempt < 2; attempt++) {
             try {
                 JsonNode node = parseJsonNode(current);
@@ -490,7 +506,7 @@ public class ChatAgentService {
                     throw new ToolCallRejectedException("Model trả về lệnh gọi tool thay vì câu trả lời cuối cùng");
                 }
                 if (!node.has("answer") || !node.has("found")) {
-                    throw new IllegalArgumentException("Thiếu trường answer hoặc found");
+                    throw new IllegalStateException("Thiếu trường answer hoặc found");
                 }
                 boolean found = node.get("found").asBoolean(false);
                 if (!found) {
@@ -499,7 +515,7 @@ public class ChatAgentService {
 
                 String answer = node.get("answer").asText("").trim();
                 if (answer.isBlank()) {
-                    throw new IllegalArgumentException("Trường answer rỗng");
+                    throw new IllegalStateException("Trường answer rỗng");
                 }
                 // Chặn trường hợp bản sửa JSON nhét chuỗi {"tool": ...} vào bên trong trường answer
                 if (looksLikeEmbeddedToolCall(answer)) {
@@ -529,7 +545,10 @@ public class ChatAgentService {
                 List<Citation> finalCitations = List.copyOf(citationMap.values());
                 String enrichedAnswer = ensureInlineCitationInAnswer(answer, finalCitations);
                 return new ChatResponse(enrichedAnswer, finalCitations, true);
+            } catch (LLMException llmEx) {
+                throw llmEx;
             } catch (ToolCallRejectedException te) {
+                lastError = te;
                 if (attempt == 0) {
                     LLMClient.ChatResult repaired = llmClient.chatWithUsage(
                             "KHÔNG ĐƯỢC gọi tool (cấm trả về trường \"tool\"). Chỉ trả về DUY NHẤT JSON hợp lệ theo mẫu {\"answer\":\"Giải thích tiếng Việt kèm [file_path:start_line-end_line]\",\"citations\":[{\"file_path\":\"...\",\"start_line\":1,\"end_line\":2}],\"found\":true} hoặc {\"answer\":\"Không tìm thấy chức năng này trong mã nguồn dự án\",\"citations\":[],\"found\":false}.",
@@ -541,6 +560,7 @@ public class ChatAgentService {
                     current = repaired.text();
                 }
             } catch (Exception e) {
+                lastError = e;
                 if (attempt == 0) {
                     LLMClient.ChatResult repaired = llmClient.chatWithUsage(
                             "Chỉ trả về duy nhất JSON hợp lệ theo mẫu {\"answer\":\"...\",\"citations\":[{\"file_path\":\"...\",\"start_line\":1,\"end_line\":2}],\"found\":true}",
@@ -551,7 +571,9 @@ public class ChatAgentService {
                 }
             }
         }
-        return new ChatResponse(NOT_FOUND_MSG, List.of(), false);
+        throw LLMException.badOutput(
+                "Dịch vụ AI trả về sai định dạng JSON sau khi đã thử lại. Vui lòng thử lại.", lastError
+        );
     }
 
     private static class ToolCallRejectedException extends RuntimeException {

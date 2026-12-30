@@ -111,4 +111,61 @@ class ChatToolsServiceTest {
         );
         assertFalse(missing.found());
     }
+
+    @Test
+    void chayCongCuHandlesMidWayVectorDbAndSourceReadFailuresGracefully() throws Exception {
+        DocSearchService failingVectorDb = new DocSearchService(null, null, stubDocumentSource()) {
+            @Override
+            public List<DocSearchResult> timTrongTaiLieu(Long projectId, String commitSha, String cauHoi, int k) {
+                throw new RuntimeException("Qdrant connection refused");
+            }
+        };
+        SourceFileRepository failingRepo = new SourceFileRepository((JdbcTemplate) null) {
+            @Override
+            public Optional<StoredSourceFile> findFileContent(long projectId, String commitSha, String filePath) {
+                throw new RuntimeException("DB timeout");
+            }
+
+            @Override
+            public Optional<String> findLatestCommitShaByProjectId(long projectId) {
+                return Optional.of("sha-123");
+            }
+
+            @Override
+            public List<SourceFileHit> searchContent(long projectId, String commitSha, String keyword, int limit) {
+                throw new RuntimeException("DB timeout");
+            }
+        };
+        DocumentSource failingDocs = new DocumentSource() {
+            @Override
+            public List<DocumentDto> loadDocuments(Long projectId, String commitSha) {
+                throw new RuntimeException("code_map unavailable");
+            }
+
+            @Override
+            public List<CodeMapNode> loadNodes(Long projectId, String commitSha) {
+                throw new RuntimeException("code_map unavailable");
+            }
+        };
+
+        com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+
+        // 1. Vector DB lỗi nhưng code_map vẫn sống -> trả thông báo thân thiện + vẫn giữ node tìm được
+        ChatToolsService toolsPartial = new ChatToolsService(failingVectorDb, stubDocumentSource(), failingRepo);
+        String searchOut = toolsPartial.chayCongCu(1L, "sha-123", ChatToolsService.TOOL_SEARCH,
+                mapper.readTree("{\"query\":\"loginHandler\"}"));
+        assertTrue(searchOut.contains(ChatToolsService.VECTOR_DB_UNAVAILABLE_MSG));
+        assertTrue(searchOut.contains("loginHandler"));
+
+        // 2. Đọc code gốc lỗi -> trả chuỗi thân thiện, không ném exception
+        String readOut = toolsPartial.chayCongCu(1L, "sha-123", ChatToolsService.TOOL_READ,
+                mapper.readTree("{\"file_path\":\"server/routes/auth.js\",\"start_line\":1,\"end_line\":5}"));
+        assertTrue(readOut.contains(ChatToolsService.SOURCE_CODE_UNAVAILABLE_MSG));
+
+        // 3. Xem file liên kết lỗi code_map -> trả chuỗi thân thiện, không ném exception
+        ChatToolsService toolsAllFail = new ChatToolsService(failingVectorDb, failingDocs, failingRepo);
+        String linkedOut = toolsAllFail.chayCongCu(1L, "sha-123", ChatToolsService.TOOL_LINKED,
+                mapper.readTree("{\"node_id\":\"node-login\"}"));
+        assertTrue(linkedOut.contains(ChatToolsService.LINKED_FILES_UNAVAILABLE_MSG));
+    }
 }

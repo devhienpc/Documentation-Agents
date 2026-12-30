@@ -5,6 +5,8 @@ import com.example.docsportal.dto.CodeMapNode;
 import com.example.docsportal.search.DocSearchService;
 import com.example.docsportal.search.DocumentSource;
 import com.fasterxml.jackson.databind.JsonNode;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayDeque;
@@ -24,7 +26,14 @@ import java.util.stream.Collectors;
 @Service
 public class ChatToolsService {
 
+    private static final Logger log = LoggerFactory.getLogger(ChatToolsService.class);
     public static final int DEFAULT_CALL_DEPTH = 1;
+    public static final String VECTOR_DB_UNAVAILABLE_MSG =
+            "Không thể truy vấn Vector DB lúc này, hãy tiếp tục dựa trên thông tin khác đã tìm được.";
+    public static final String SOURCE_CODE_UNAVAILABLE_MSG =
+            "Không thể đọc mã nguồn gốc lúc này, hãy tiếp tục dựa trên thông tin khác đã tìm được.";
+    public static final String LINKED_FILES_UNAVAILABLE_MSG =
+            "Không thể tra cứu danh sách file liên kết lúc này, hãy tiếp tục dựa trên thông tin khác đã tìm được.";
 
     private final DocSearchService docSearchService;
     private final DocumentSource documentSource;
@@ -161,12 +170,24 @@ public class ChatToolsService {
             return new SourceCodeLinesResult(false, "file_path không được để trống", commitSha, filePath, startLine, endLine, 0, "");
         }
 
-        String effectiveCommit = resolveCommitSha(projectId, commitSha);
+        String effectiveCommit;
+        try {
+            effectiveCommit = resolveCommitSha(projectId, commitSha);
+        } catch (RuntimeException e) {
+            log.warn("Lỗi xác định commit_sha khi đọc code gốc (projectId={}): {}", projectId, e.getMessage());
+            return new SourceCodeLinesResult(false, SOURCE_CODE_UNAVAILABLE_MSG, null, cleanPath, startLine, endLine, 0, "");
+        }
         if (effectiveCommit == null || effectiveCommit.isBlank()) {
             return new SourceCodeLinesResult(false, "Không xác định được commit_sha cho projectId=" + projectId, null, cleanPath, startLine, endLine, 0, "");
         }
 
-        var storedOpt = sourceFileRepository.findFileContent(projectId, effectiveCommit, cleanPath);
+        java.util.Optional<SourceFileRepository.StoredSourceFile> storedOpt;
+        try {
+            storedOpt = sourceFileRepository.findFileContent(projectId, effectiveCommit, cleanPath);
+        } catch (RuntimeException e) {
+            log.warn("Lỗi đọc source_files (projectId={}, file={}): {}", projectId, cleanPath, e.getMessage());
+            return new SourceCodeLinesResult(false, SOURCE_CODE_UNAVAILABLE_MSG, effectiveCommit, cleanPath, startLine, endLine, 0, "");
+        }
         if (storedOpt.isEmpty()) {
             return new SourceCodeLinesResult(false, "Không tìm thấy file trong source_files: " + cleanPath, effectiveCommit, cleanPath, startLine, endLine, 0, "");
         }
@@ -218,21 +239,41 @@ public class ChatToolsService {
     public record CombinedSearchResult(
             List<DocSearchService.DocSearchResult> docs,
             List<CodeMapNode> nodes,
-            List<CodeSearchHit> codeHits
-    ) {}
+            List<CodeSearchHit> codeHits,
+            List<String> warnings
+    ) {
+        public CombinedSearchResult(
+                List<DocSearchService.DocSearchResult> docs,
+                List<CodeMapNode> nodes,
+                List<CodeSearchHit> codeHits
+        ) {
+            this(docs, nodes, codeHits, List.of());
+        }
+    }
 
     /**
      * Công cụ 1 (nâng cấp): tìm trong tài liệu (vector search) VÀ mã nguồn (tên node, đường dẫn, nội dung source_files).
+     * Mỗi nguồn dữ liệu được bọc try/catch riêng để một nguồn lỗi không làm hỏng phần thông tin còn lại.
      */
     public CombinedSearchResult timTrongTaiLieuVaMaNguon(Long projectId, String commitSha, String query) {
-        String commit = resolveCommitSha(projectId, commitSha);
+        List<String> warnings = new ArrayList<>();
+        String commit = null;
+        try {
+            commit = resolveCommitSha(projectId, commitSha);
+        } catch (RuntimeException e) {
+            log.warn("Lỗi xác định commit_sha trong timTrongTaiLieuVaMaNguon: {}", e.getMessage());
+            warnings.add(SOURCE_CODE_UNAVAILABLE_MSG);
+        }
+
         List<DocSearchService.DocSearchResult> docs = List.of();
         try {
             if (docSearchService != null) {
                 docs = timTrongTaiLieu(projectId, commit, query);
             }
         } catch (RuntimeException e) {
+            log.warn("Lỗi truy vấn Vector DB trong tim_trong_tai_lieu: {}", e.getMessage());
             docs = List.of();
+            warnings.add(VECTOR_DB_UNAVAILABLE_MSG);
         }
 
         List<String> tokens = new ArrayList<>();
@@ -243,33 +284,43 @@ public class ChatToolsService {
 
         List<CodeMapNode> nodes = new ArrayList<>();
         if (documentSource != null && commit != null) {
-            for (CodeMapNode n : documentSource.loadNodes(projectId, commit)) {
-                if (n == null || n.name() == null) continue;
-                String hay = (n.name() + " " + (n.filePath() == null ? "" : n.filePath())).toLowerCase();
-                if (tokens.stream().anyMatch(t -> hay.contains(t.toLowerCase()))) {
-                    nodes.add(n);
-                    if (nodes.size() >= 10) break;
+            try {
+                for (CodeMapNode n : documentSource.loadNodes(projectId, commit)) {
+                    if (n == null || n.name() == null) continue;
+                    String hay = (n.name() + " " + (n.filePath() == null ? "" : n.filePath())).toLowerCase();
+                    if (tokens.stream().anyMatch(t -> hay.contains(t.toLowerCase()))) {
+                        nodes.add(n);
+                        if (nodes.size() >= 10) break;
+                    }
                 }
+            } catch (RuntimeException e) {
+                log.warn("Lỗi đọc code_map trong tim_trong_tai_lieu: {}", e.getMessage());
+                warnings.add(LINKED_FILES_UNAVAILABLE_MSG);
             }
         }
 
         List<CodeSearchHit> hits = new ArrayList<>();
         if (sourceFileRepository != null && commit != null) {
-            for (String token : tokens) {
-                if (hits.size() >= 10) break;
-                var files = sourceFileRepository.searchContent(projectId, commit, token, 5);
-                for (var f : files) {
-                    String[] lines = (f.content() == null ? "" : f.content()).replace("\r\n", "\n").split("\n", -1);
-                    for (int i = 0; i < lines.length; i++) {
-                        if (lines[i].toLowerCase().contains(token.toLowerCase())) {
-                            hits.add(new CodeSearchHit(f.filePath(), i + 1, lines[i].trim()));
-                            break;
+            try {
+                for (String token : tokens) {
+                    if (hits.size() >= 10) break;
+                    var files = sourceFileRepository.searchContent(projectId, commit, token, 5);
+                    for (var f : files) {
+                        String[] lines = (f.content() == null ? "" : f.content()).replace("\r\n", "\n").split("\n", -1);
+                        for (int i = 0; i < lines.length; i++) {
+                            if (lines[i].toLowerCase().contains(token.toLowerCase())) {
+                                hits.add(new CodeSearchHit(f.filePath(), i + 1, lines[i].trim()));
+                                break;
+                            }
                         }
                     }
                 }
+            } catch (RuntimeException e) {
+                log.warn("Lỗi tìm kiếm trong source_files: {}", e.getMessage());
+                warnings.add(SOURCE_CODE_UNAVAILABLE_MSG);
             }
         }
-        return new CombinedSearchResult(docs, nodes, hits);
+        return new CombinedSearchResult(docs, nodes, hits, List.copyOf(warnings));
     }
 
     /**
@@ -281,9 +332,16 @@ public class ChatToolsService {
         if (target == null || target.isBlank()) {
             return "LỖI: cần truyền node_id, name hoặc file_path";
         }
-        String commit = resolveCommitSha(projectId, commitSha);
+        String commit;
+        List<CodeMapNode> all;
+        try {
+            commit = resolveCommitSha(projectId, commitSha);
+            all = documentSource == null ? List.of() : documentSource.loadNodes(projectId, commit);
+        } catch (RuntimeException e) {
+            log.warn("Lỗi tải code_map trong xem_file_lien_ket: {}", e.getMessage());
+            return LINKED_FILES_UNAVAILABLE_MSG;
+        }
         int safeDepth = Math.max(1, Math.min(depth <= 0 ? 2 : depth, MAX_LINK_DEPTH));
-        List<CodeMapNode> all = documentSource == null ? List.of() : documentSource.loadNodes(projectId, commit);
         Map<String, CodeMapNode> index = new LinkedHashMap<>();
         for (CodeMapNode n : all) {
             if (n != null && n.nodeId() != null) index.putIfAbsent(n.nodeId(), n);
@@ -347,16 +405,21 @@ public class ChatToolsService {
         }
         // imports của các file gốc
         if (sourceFileRepository != null && commit != null) {
-            for (CodeMapNode root : roots) {
-                if (root.filePath() == null) continue;
-                var stored = sourceFileRepository.findFileContent(projectId, commit, root.filePath());
-                if (stored.isEmpty()) continue;
-                String[] lines = (stored.get().content() == null ? "" : stored.get().content()).replace("\r\n", "\n").split("\n", -1);
-                for (int i = 0; i < lines.length && i < 400; i++) {
-                    if (IMPORT_LINE.matcher(lines[i]).find()) {
-                        sb.append("  imports ").append(root.filePath()).append(':').append(i + 1).append(" | ").append(lines[i].trim()).append('\n');
+            try {
+                for (CodeMapNode root : roots) {
+                    if (root.filePath() == null) continue;
+                    var stored = sourceFileRepository.findFileContent(projectId, commit, root.filePath());
+                    if (stored.isEmpty()) continue;
+                    String[] lines = (stored.get().content() == null ? "" : stored.get().content()).replace("\r\n", "\n").split("\n", -1);
+                    for (int i = 0; i < lines.length && i < 400; i++) {
+                        if (IMPORT_LINE.matcher(lines[i]).find()) {
+                            sb.append("  imports ").append(root.filePath()).append(':').append(i + 1).append(" | ").append(lines[i].trim()).append('\n');
+                        }
                     }
                 }
+            } catch (RuntimeException e) {
+                log.warn("Lỗi đọc imports từ source_files trong xem_file_lien_ket: {}", e.getMessage());
+                sb.append("  [LƯU Ý] ").append(SOURCE_CODE_UNAVAILABLE_MSG).append('\n');
             }
         }
         sb.append("CÁC FILE LIÊN QUAN: ").append(String.join(", ", files)).append('\n');
@@ -369,15 +432,20 @@ public class ChatToolsService {
 
     /**
      * Điều phối một lệnh gọi tool của LLM ({@code {"tool":..., "args":{...}}}) và trả về văn bản kết quả.
-     * Không bao giờ ném exception ra ngoài: lỗi được trả về dạng chuỗi để đưa lại cho LLM.
+     * Bọc try/catch riêng cho từng công cụ để lỗi giữa chừng (Vector DB, đọc code gốc) không làm sập cả câu trả lời.
      */
     public String chayCongCu(Long projectId, String commitSha, String tool, JsonNode args) {
-        try {
-            JsonNode a = args == null ? com.fasterxml.jackson.databind.node.MissingNode.getInstance() : args;
-            if (TOOL_SEARCH.equals(tool)) {
+        JsonNode a = args == null ? com.fasterxml.jackson.databind.node.MissingNode.getInstance() : args;
+        if (TOOL_SEARCH.equals(tool)) {
+            try {
                 String q = firstText(a, "query", "cau_hoi", "question");
                 CombinedSearchResult r = timTrongTaiLieuVaMaNguon(projectId, commitSha, q);
                 StringBuilder sb = new StringBuilder();
+                if (!r.warnings().isEmpty()) {
+                    for (String w : r.warnings()) {
+                        sb.append("[LƯU Ý] ").append(w).append('\n');
+                    }
+                }
                 sb.append("TÀI LIỆU:\n");
                 if (r.docs().isEmpty()) sb.append("  (không có)\n");
                 for (var d : r.docs()) {
@@ -400,24 +468,35 @@ public class ChatToolsService {
                     sb.append("  - ").append(h.filePath()).append(':').append(h.line()).append(" | ").append(h.snippet()).append('\n');
                 }
                 return sb.toString();
+            } catch (RuntimeException e) {
+                log.warn("Lỗi công cụ {}: {}", TOOL_SEARCH, e.getMessage());
+                return VECTOR_DB_UNAVAILABLE_MSG;
             }
-            if (TOOL_LINKED.equals(tool)) {
+        }
+        if (TOOL_LINKED.equals(tool)) {
+            try {
                 String target = firstText(a, "node_id", "file_path", "name", "target");
                 int depth = a.path("depth").asInt(2);
                 return xemFileLienKetTheoMucTieu(projectId, commitSha, target, depth);
+            } catch (RuntimeException e) {
+                log.warn("Lỗi công cụ {}: {}", TOOL_LINKED, e.getMessage());
+                return LINKED_FILES_UNAVAILABLE_MSG;
             }
-            if (TOOL_READ.equals(tool)) {
+        }
+        if (TOOL_READ.equals(tool)) {
+            try {
                 String fp = firstText(a, "file_path", "path");
                 int start = a.path("start_line").asInt(1);
                 int end = a.path("end_line").asInt(0);
                 SourceCodeLinesResult r = docLaiDongCodeGoc(projectId, commitSha, fp, start, end);
                 if (!r.found()) return "LỖI: " + r.error();
                 return "FILE " + r.filePath() + " (tổng " + r.totalLines() + " dòng), dòng " + r.startLine() + "-" + r.endLine() + ":\n" + r.numberedCode();
+            } catch (RuntimeException e) {
+                log.warn("Lỗi công cụ {}: {}", TOOL_READ, e.getMessage());
+                return SOURCE_CODE_UNAVAILABLE_MSG;
             }
-            return "LỖI: công cụ không tồn tại: " + tool + ". Chỉ có: " + TOOL_SEARCH + ", " + TOOL_LINKED + ", " + TOOL_READ;
-        } catch (RuntimeException e) {
-            return "LỖI khi chạy công cụ " + tool + ": " + e.getMessage();
         }
+        return "LỖI: công cụ không tồn tại: " + tool + ". Chỉ có: " + TOOL_SEARCH + ", " + TOOL_LINKED + ", " + TOOL_READ;
     }
 
     private static String firstText(JsonNode node, String... keys) {

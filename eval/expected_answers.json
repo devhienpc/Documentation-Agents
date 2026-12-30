@@ -213,6 +213,195 @@
       "expected_found": false,
       "expected_citations": [],
       "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q26",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/projects.js:9-26"],
+      "expected_answer": "Hàm `normalizeSharedWith` kiểm tra dữ liệu đầu vào dạng mảng, lọc trùng email bằng `Set`, và chuẩn hóa từng phần tử với các trường `email`, `role` (mặc định `viewer`), `status` (mặc định `pending`) và `invitedAt` [server/routes/projects.js:9-26]."
+    },
+    {
+      "id": "q27",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/folders.js:50-62"],
+      "expected_answer": "Endpoint `DELETE /api/folders/:id` xóa thư mục thuộc quyền sở hữu của người dùng hiện tại đồng thời cập nhật dọn dẹp các project đang tham chiếu tới thư mục bị xóa [server/routes/folders.js:50-62]."
+    },
+    {
+      "id": "q28",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/routes/tasks.js:96-108"],
+      "expected_answer": "Endpoint `PATCH /api/tasks/:id/toggle` xác thực task thuộc về người dùng, đảo ngược trạng thái `done` và gán lại thời gian `completedAt` tương ứng rồi lưu vào cơ sở dữ liệu [server/routes/tasks.js:96-108]."
+    },
+    {
+      "id": "q29",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["server/index.js:26-28"],
+      "expected_answer": "Endpoint `GET /api/health` trả về đối tượng JSON `{ ok: true, mongoState: mongoose.connection.readyState }` để kiểm tra trạng thái server và kết nối MongoDB [server/index.js:26-28]."
+    },
+    {
+      "id": "q30",
+      "type": "single_file",
+      "expected_found": true,
+      "expected_citations": ["src/utils/dates.js:69-84"],
+      "expected_answer": "Hàm `groupTasksByDate` sắp xếp danh sách công việc theo `dueDate`, chuẩn hóa khóa ngày qua `toDateKey` và gom nhóm các công việc vào một `Map` theo từng ngày cụ thể [src/utils/dates.js:69-84]."
+    },
+    {
+      "id": "q31",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/hooks/useProjects.js:27-31",
+        "src/api/client.js:8-34",
+        "server/routes/projects.js:39-64"
+      ],
+      "expected_answer": "Ở frontend, `useProjects.addProject` gọi `api.post` để tạo dự án mới và cập nhật state cục bộ [src/hooks/useProjects.js:27-31], đi qua hàm `request` để đính kèm Bearer token [src/api/client.js:8-34]. Ở backend, `POST /api/projects` kiểm tra tên dự án, gán màu HEX theo `COLOR_MAP`, chuẩn hóa danh sách chia sẻ bằng `normalizeSharedWith` và lưu bản ghi dự án mới [server/routes/projects.js:39-64]."
+    },
+    {
+      "id": "q32",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/components/modals/ShareProjectModal.jsx:64-87",
+        "src/hooks/useProjects.js:33-37",
+        "server/routes/projects.js:67-90",
+        "server/routes/projects.js:9-26"
+      ],
+      "expected_answer": "Trên frontend, `ShareProjectModal.addMember` chuẩn hóa email, kiểm tra hợp lệ bằng `isValidEmail` rồi gọi `saveMembers` [src/components/modals/ShareProjectModal.jsx:64-87], đồng bộ qua `useProjects.updateProject` (`api.patch`) [src/hooks/useProjects.js:33-37]. Ở backend, `PATCH /api/projects/:id` kiểm tra quyền sở hữu và chuẩn hóa danh sách chia sẻ qua `normalizeSharedWith` [server/routes/projects.js:67-90] [server/routes/projects.js:9-26]."
+    },
+    {
+      "id": "q33",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/hooks/useFolders.js:37-40",
+        "src/api/client.js:8-34",
+        "server/routes/folders.js:50-62"
+      ],
+      "expected_answer": "Ở frontend, `useFolders.deleteFolder` gọi `api.delete` (đi qua hàm `request` đính kèm JWT [src/api/client.js:8-34]) và lọc bỏ thư mục đã xóa khỏi state `folders` bằng `.filter()` [src/hooks/useFolders.js:37-40]. Ở backend, `DELETE /api/folders/:id` xóa thư mục và dọn dẹp các project tham chiếu tới nó [server/routes/folders.js:50-62]."
+    },
+    {
+      "id": "q34",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/hooks/useTasks.js:34-37",
+        "server/routes/tasks.js:96-108",
+        "server/middleware/auth.js:5-19"
+      ],
+      "expected_answer": "Ở frontend, `useTasks.toggleTask` gọi `api.patch` tới endpoint toggle và cập nhật danh sách task cục bộ [src/hooks/useTasks.js:34-37]. Ở backend, middleware `requireAuth` xác thực JWT Bearer token [server/middleware/auth.js:5-19] và handler `PATCH /api/tasks/:id/toggle` đảo ngược `done` cùng cập nhật `completedAt` [server/routes/tasks.js:96-108]."
+    },
+    {
+      "id": "q35",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/components/common/AddTaskInline.jsx:44-64",
+        "src/App.jsx:127-133",
+        "src/hooks/useTasks.js:28-32"
+      ],
+      "expected_answer": "Khi submit form inline, `AddTaskInline.handleSubmit` chuẩn hóa tên project và truyền dữ liệu công việc lên callback của `App` [src/components/common/AddTaskInline.jsx:44-64]. `App.handleAddTask` nhận dữ liệu và chuyển tiếp cho `useTasks.addTask` [src/App.jsx:127-133] để gửi `api.post` tạo task mới [src/hooks/useTasks.js:28-32]."
+    },
+    {
+      "id": "q36",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/components/views/BoardView.jsx:8-92",
+        "src/components/board/BoardCard.jsx:7-50",
+        "src/utils/dates.js:31-47"
+      ],
+      "expected_answer": "Component `BoardView` chia các cột Kanban dựa trên các hàm kiểm tra mốc ngày `isToday`, `isPastDate`, `isFutureDate` [src/components/views/BoardView.jsx:8-92] [src/utils/dates.js:31-47], và hiển thị từng thẻ công việc thông qua component `BoardCard` [src/components/board/BoardCard.jsx:7-50]."
+    },
+    {
+      "id": "q37",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/components/views/TodayView.jsx:7-74",
+        "src/utils/dates.js:31-35",
+        "src/components/common/TaskItem.jsx:8-155"
+      ],
+      "expected_answer": "Component `TodayView` lọc danh sách task đến hạn hôm nay bằng hàm `isToday` [src/components/views/TodayView.jsx:7-74] [src/utils/dates.js:31-35], rồi render từng dòng công việc bằng component `TaskItem` [src/components/common/TaskItem.jsx:8-155]."
+    },
+    {
+      "id": "q38",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/components/auth/AuthGate.jsx:161-184",
+        "src/api/client.js:43-46",
+        "server/routes/auth.js:22-52",
+        "server/routes/auth.js:9-11"
+      ],
+      "expected_answer": "Trên frontend, `AuthGate.handleRegister` kiểm tra hợp lệ form đăng ký, gửi `POST /auth/register` và lưu phiên bằng `saveAuth` [src/components/auth/AuthGate.jsx:161-184] [src/api/client.js:43-46]. Ở backend, `POST /api/auth/register` kiểm tra DB, dữ liệu đầu vào, email trùng lặp, tạo user mới và ký JWT bằng `signToken` [server/routes/auth.js:22-52] [server/routes/auth.js:9-11]."
+    },
+    {
+      "id": "q39",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/hooks/useSettings.js:32-47",
+        "src/data/settingsData.js:48-67",
+        "server/routes/settings.js:25-49"
+      ],
+      "expected_answer": "Ở frontend, `useSettings.saveSettings` gọi `api.patch`, hợp nhất cấu hình qua `mergeClientSettings` và áp dụng chế độ giao diện bằng `applyThemeMode` [src/hooks/useSettings.js:32-47] [src/data/settingsData.js:48-67]. Ở backend, `PATCH /api/settings` hợp nhất `req.body.settings` với cấu hình hiện có và lưu vào cơ sở dữ liệu [server/routes/settings.js:25-49]."
+    },
+    {
+      "id": "q40",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/App.jsx:261-273",
+        "src/components/insights/InsightsPanel.jsx:27-32",
+        "src/utils/dates.js:31-47"
+      ],
+      "expected_answer": "`App.renderWithInsights` gắn `InsightsPanel` cùng với view chính [src/App.jsx:261-273]. Trong `InsightsPanel`, hàm `sortRiskTasks` ưu tiên xếp công việc quá hạn lên trên rồi sắp theo `priority` [src/components/insights/InsightsPanel.jsx:27-32], sử dụng `isPastDate` và `isToday` từ `dates.js` [src/utils/dates.js:31-47]."
+    },
+    {
+      "id": "q41",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/components/modals/FolderModal.jsx:16-28",
+        "src/hooks/useFolders.js:25-29",
+        "server/routes/folders.js:20-33"
+      ],
+      "expected_answer": "Khi người dùng gửi form trong `FolderModal.handleSubmit` [src/components/modals/FolderModal.jsx:16-28], ứng dụng gọi `useFolders.addFolder` để gửi `api.post` [src/hooks/useFolders.js:25-29]. Backend xử lý tại `POST /api/folders`, kiểm tra tên thư mục không rỗng và tạo bản ghi mới gắn với `req.user.id` [server/routes/folders.js:20-33]."
+    },
+    {
+      "id": "q42",
+      "type": "multi_file",
+      "expected_found": true,
+      "expected_citations": [
+        "src/App.jsx:174-180",
+        "src/api/client.js:48-51"
+      ],
+      "expected_answer": "Khi đăng xuất, hàm `App.handleLogout` được gọi [src/App.jsx:174-180] và gọi tiếp `clearAuth` trong `src/api/client.js` để xóa thông tin token và người dùng đã lưu trong `localStorage` [src/api/client.js:48-51]."
+    },
+    {
+      "id": "q43",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q44",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
+    },
+    {
+      "id": "q45",
+      "type": "trap",
+      "expected_found": false,
+      "expected_citations": [],
+      "expected_answer": "Không tìm thấy chức năng này trong mã nguồn dự án"
     }
   ]
 }
