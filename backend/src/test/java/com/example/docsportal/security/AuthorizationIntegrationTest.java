@@ -1,12 +1,13 @@
 package com.example.docsportal.security;
 
 import com.example.docsportal.ai.ChatAgentService;
+import com.example.docsportal.api.RequestIdFilter;
 import com.example.docsportal.client.Group21Client;
 import com.example.docsportal.domain.UserRepository;
 import com.example.docsportal.domain.UserRole;
-import com.example.docsportal.dto.JobResult;
 import com.example.docsportal.dto.UserRecord;
 import com.example.docsportal.ingestion.AnalysisJobService;
+import com.example.docsportal.ingestion.AnalysisStatus;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.jsonwebtoken.ExpiredJwtException;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,15 +25,18 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -102,17 +106,16 @@ class AuthorizationIntegrationTest {
         when(chatAgentService.ask(PROJECT_ID, null, COMMIT_SHA, QUESTION, null))
                 .thenReturn(new ChatAgentService.ChatResponse(ANSWER, List.of(), true));
 
-        JobResult result = new JobResult("auth-test-job", "done", COMMIT_SHA,
-                100, false, null, List.of(), List.of());
-        when(analysisJobService.runAndIngestFull(REPO_URL, "authorization", "main", null))
-                .thenReturn(new AnalysisJobService.IngestOutcome(PROJECT_ID, result, List.of()));
+        when(analysisJobService.enqueue(REPO_URL, "authorization", "main"))
+                .thenReturn(new AnalysisStatus(PROJECT_ID, "auth-test-job", "queued", "queued",
+                        0, null, 0, Instant.now(), null, null, null));
     }
 
     // Không có token, kể cả giả mạo header role, phải trả 401.
     @Test
     void unauthenticatedRequestsAreRejectedEvenWithRoleHeader() throws Exception {
         chat("/api/chat", null).andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.error").value("Unauthorized"));
+                .andExpect(commonError("SESSION_EXPIRED"));
         chat("/api/projects/1/chat", null).andExpect(status().isUnauthorized());
         analyze(null).andExpect(status().isUnauthorized());
         mvc.perform(get("/api/users")).andExpect(status().isUnauthorized());
@@ -142,7 +145,7 @@ class AuthorizationIntegrationTest {
 
         if (role == UserRole.VIEWER) {
             chat("/api/chat", token).andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error").value("Forbidden"));
+                    .andExpect(commonError("FORBIDDEN"));
             chat("/api/projects/1/chat", token).andExpect(status().isForbidden());
             analyze(token).andExpect(status().isForbidden());
             verifyNoInteractions(chatAgentService, analysisJobService);
@@ -151,7 +154,7 @@ class AuthorizationIntegrationTest {
             assertChatAllowed("/api/projects/1/chat", token);
             assertAnalysisAllowed(token);
             verify(chatAgentService, times(2)).ask(PROJECT_ID, null, COMMIT_SHA, QUESTION, null);
-            verify(analysisJobService).runAndIngestFull(REPO_URL, "authorization", "main", null);
+            verify(analysisJobService).enqueue(REPO_URL, "authorization", "main");
         }
 
         mvc.perform(authenticated(get("/api/users"), token))
@@ -177,7 +180,8 @@ class AuthorizationIntegrationTest {
         String expiredToken = expiredTokenIssuer.generateToken(user);
 
         assertThrows(ExpiredJwtException.class, () -> jwtService.parseAndValidate(expiredToken));
-        chat("/api/chat", expiredToken).andExpect(status().isUnauthorized());
+        chat("/api/chat", expiredToken).andExpect(status().isUnauthorized())
+                .andExpect(commonError("SESSION_EXPIRED"));
         chat("/api/projects/1/chat", expiredToken).andExpect(status().isUnauthorized());
         analyze(expiredToken).andExpect(status().isUnauthorized());
         mvc.perform(authenticated(get("/api/users"), expiredToken))
@@ -220,7 +224,7 @@ class AuthorizationIntegrationTest {
         // JWT giữ role ban đầu, quyền thực tế lấy từ database.
         assertEquals("VIEWER", jwtService.parseAndValidate(viewerToken).get("role", String.class));
         verify(chatAgentService).ask(PROJECT_ID, null, COMMIT_SHA, QUESTION, null);
-        verify(analysisJobService).runAndIngestFull(REPO_URL, "authorization", "main", null);
+        verify(analysisJobService).enqueue(REPO_URL, "authorization", "main");
     }
 
     // Token DEV/ADMIN đang hợp lệ phải mất quyền ngay khi bị hạ xuống VIEWER.
@@ -246,7 +250,18 @@ class AuthorizationIntegrationTest {
                 .andExpect(status().isForbidden());
 
         verify(chatAgentService).ask(PROJECT_ID, null, COMMIT_SHA, QUESTION, null);
-        verify(analysisJobService).runAndIngestFull(REPO_URL, "authorization", "main", null);
+        verify(analysisJobService).enqueue(REPO_URL, "authorization", "main");
+    }
+
+    private ResultMatcher commonError(String code) {
+        return result -> {
+            String requestId = result.getResponse().getHeader(RequestIdFilter.HEADER);
+            assertNotNull(requestId);
+            jsonPath("$.code").value(code).match(result);
+            jsonPath("$.message").isNotEmpty().match(result);
+            jsonPath("$.requestId").value(requestId).match(result);
+            jsonPath("$.trace").doesNotExist().match(result);
+        };
     }
 
     private UserRecord createUser(UserRole role) {
@@ -291,8 +306,8 @@ class AuthorizationIntegrationTest {
     }
 
     private void assertAnalysisAllowed(String token) throws Exception {
-        analyze(token).andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("done"))
+        analyze(token).andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.status").value("queued"))
                 .andExpect(jsonPath("$.job_id").value("auth-test-job"));
     }
 

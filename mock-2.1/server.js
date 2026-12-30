@@ -11,7 +11,10 @@ app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
 });
 
-const PORT = process.env.MOCK_PORT || 3000;
+const PORT = Number(process.env.MOCK_PORT ?? 3000);
+const JOB_HTTP_FAILURE = Number(process.env.MOCK_JOB_HTTP_FAILURE);
+const JOB_PROCESSING_POLLS = Number(process.env.MOCK_JOB_PROCESSING_POLLS ?? 0);
+const JOB_RETRY_AFTER = process.env.MOCK_JOB_RETRY_AFTER ?? '0';
 
 const EXPECTED_API_KEY =
   process.env.MOCK_API_KEY || 'mock-api-key-example';
@@ -156,6 +159,15 @@ app.get('/api/v1/docs/jobs/:id', requireApiKey, (req, res) => {
       error: 'Job not found'
     });
   }
+  if (JOB_HTTP_FAILURE === 429 || JOB_HTTP_FAILURE === 503) {
+    job.pollCount = (job.pollCount ?? 0) + 1;
+    if (job.pollCount <= JOB_PROCESSING_POLLS) {
+      return res.json({ job_id: req.params.id, status: 'processing', progress: { percent: 25 } });
+    }
+    console.log(`Mock job ${req.params.id} HTTP ${JOB_HTTP_FAILURE}`);
+    return res.set('Retry-After', JOB_RETRY_AFTER).status(JOB_HTTP_FAILURE)
+      .json({ error: 'Simulated upstream failure' });
+  }
 
   return res.json({
     ...job.result,
@@ -164,8 +176,8 @@ app.get('/api/v1/docs/jobs/:id', requireApiKey, (req, res) => {
   });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(
-    `Mock 2.1 server listening on http://localhost:${PORT}`
+    `Mock 2.1 server listening on http://localhost:${server.address().port}`
   );
 });

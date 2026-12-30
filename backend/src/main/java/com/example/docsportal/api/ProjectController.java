@@ -1,25 +1,27 @@
 package com.example.docsportal.api;
 
 import com.example.docsportal.domain.ProjectQueryRepository;
-import com.example.docsportal.dto.JobResult;
 import com.example.docsportal.ingestion.AnalysisJobService;
+import com.example.docsportal.ingestion.AnalysisStatus;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
-import org.springframework.web.client.RestClientResponseException;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import com.example.docsportal.code.DriftAnalysisService;
 import org.springframework.web.bind.annotation.PathVariable;
 import com.fasterxml.jackson.annotation.JsonAlias;
 
+import java.net.URI;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.TimeoutException;
 
 @RestController
 @RequestMapping("/api/projects")
@@ -69,50 +71,23 @@ public class ProjectController {
      * Kích hoạt phân tích repo qua Nhóm 2.1 (hoặc mock-2.1), nạp JSON + mã nguồn gốc vào MySQL và lập chỉ mục Qdrant.
      */
     @PostMapping("/analyze")
-    public Map<String, Object> analyzeProject(@RequestBody AnalyzeUrlRequest request) {
+    public ResponseEntity<AnalysisStatus> analyzeProject(@RequestBody AnalyzeUrlRequest request) {
         if (request == null || request.repoUrl() == null || request.repoUrl().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "repo_url không được để trống");
+            throw new InvalidFieldException("repo_url", "repo_url không được để trống");
         }
         String repoUrl = request.repoUrl().trim();
-        String branch = (request.branch() != null && !request.branch().isBlank()) ? request.branch().trim() : "main";
-        String projectName = extractProjectName(repoUrl);
+        String branch = request.branch() == null || request.branch().isBlank() ? "main" : request.branch().trim();
+        AnalysisStatus status = analysisJobService.enqueue(repoUrl, extractProjectName(repoUrl), branch);
+        URI statusUri = URI.create("/api/projects/" + status.projectId() + "/analysis?job_id=" + status.jobId());
+        return ResponseEntity.accepted().location(statusUri).body(status);
+    }
 
-        AnalysisJobService.IngestOutcome outcome;
-        try {
-            outcome = analysisJobService.runAndIngestFull(
-                    repoUrl,
-                    projectName,
-                    branch,
-                    null
-            );
-        } catch (TimeoutException ex) {
-            throw new ResponseStatusException(
-                    HttpStatus.GATEWAY_TIMEOUT,
-                    "Dịch vụ phân tích Nhóm 2.1 mất quá nhiều thời gian phản hồi. Vui lòng thử lại."
-            );
-        } catch (InterruptedException ex) {
-            Thread.currentThread().interrupt();
-            throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "Tiến trình phân tích bị gián đoạn."
-            );
-        } catch (RestClientResponseException ex) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "Dịch vụ Nhóm 2.1 trả về lỗi HTTP " + ex.getStatusCode().value() + ": " + ex.getStatusText()
-            );
-        }
-        JobResult r = outcome.result();
-
-        Map<String, Object> response = new LinkedHashMap<>();
-        response.put("project_id", outcome.projectId());
-        response.put("job_id", r.jobId());
-        response.put("status", r.status());
-        response.put("commit_sha", r.commitSha());
-        response.put("affected_doc_ids", outcome.affectedDocIds());
-        response.put("code_map", r.codeMap());
-        response.put("documents", r.documents());
-        return response;
+    @GetMapping("/{id}/analysis")
+    public ResponseEntity<AnalysisStatus> getAnalysis(
+            @PathVariable("id") long projectId, @RequestParam(value = "job_id", required = false) String jobId
+    ) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(analysisJobService.status(projectId, jobId));
     }
 
     private String extractProjectName(String repoUrl) {

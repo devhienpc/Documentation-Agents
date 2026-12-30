@@ -90,6 +90,10 @@ public class IngestionRepository {
 
     // Cập nhật commit mới nhất, job mới nhất, thời điểm phân tích và trạng thái ready cho project.
     public void updateProjectAfterIngest(Long projectId, String commitSha, String jobId) {
+        updateProjectAfterIngest(projectId, commitSha, jobId, ProjectStatus.READY);
+    }
+
+    public void updateProjectAfterIngest(Long projectId, String commitSha, String jobId, ProjectStatus status) {
         String sql = """
                 UPDATE projects
                 SET latest_commit_sha = COALESCE(?, latest_commit_sha),
@@ -100,7 +104,7 @@ public class IngestionRepository {
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """;
-        jdbcTemplate.update(sql, commitSha, commitSha, jobId, ProjectStatus.READY.value(), projectId);
+        jdbcTemplate.update(sql, commitSha, commitSha, jobId, status.value(), projectId);
     }
 
     // Thêm mới hoặc cập nhật một node trong bảng code_map_nodes.

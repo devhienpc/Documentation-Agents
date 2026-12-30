@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS projects (
     name VARCHAR(255) NOT NULL,
     display_name VARCHAR(255) NOT NULL DEFAULT 'project',
     branch VARCHAR(255) NOT NULL DEFAULT 'main',
+    tracked_branch VARCHAR(255) NULL,
     latest_commit_sha VARCHAR(64),
     current_commit_sha VARCHAR(64),
     is_stale TINYINT(1) NOT NULL DEFAULT 0,
@@ -115,9 +116,22 @@ CREATE TABLE IF NOT EXISTS analysis_jobs (
     error_message TEXT NULL,
     error_code VARCHAR(64) NULL,
     raw_result LONGTEXT NULL,
+    stage VARCHAR(32) NULL,
+    progress_percent SMALLINT NOT NULL DEFAULT 0,
+    message VARCHAR(255) NULL,
+    elapsed_seconds BIGINT NOT NULL DEFAULT 0,
+    upstream_job_id VARCHAR(128) NULL,
+    affected_doc_ids LONGTEXT NULL,
+    active_slot TINYINT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (project_id, active_slot),
     CONSTRAINT fk_analysis_jobs_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS analysis_job_claims (
+    project_id BIGINT PRIMARY KEY,
+    CONSTRAINT fk_analysis_claim_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS source_files (

@@ -1,5 +1,6 @@
 package com.example.docsportal.security;
 
+import com.example.docsportal.api.ApiError;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -14,8 +15,6 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
-
-import java.util.Map;
 
 @Configuration
 @EnableMethodSecurity
@@ -44,18 +43,14 @@ public class SecurityConfig {
                         .authenticationEntryPoint((req, res, authEx) -> {
                             res.setStatus(HttpStatus.UNAUTHORIZED.value());
                             res.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                            objectMapper.writeValue(res.getOutputStream(), Map.of(
-                                    "error", "Unauthorized",
-                                    "message", "Token không hợp lệ, đã hết hạn hoặc thiếu thông tin xác thực"
-                            ));
+                            objectMapper.writeValue(res.getOutputStream(),
+                                    ApiError.from(req, HttpStatus.UNAUTHORIZED, authEx));
                         })
                         .accessDeniedHandler((req, res, accessEx) -> {
                             res.setStatus(HttpStatus.FORBIDDEN.value());
                             res.setContentType(MediaType.APPLICATION_JSON_VALUE);
-                            objectMapper.writeValue(res.getOutputStream(), Map.of(
-                                    "error", "Forbidden",
-                                    "message", "Bạn không có quyền thực hiện thao tác này"
-                            ));
+                            objectMapper.writeValue(res.getOutputStream(),
+                                    ApiError.from(req, HttpStatus.FORBIDDEN, accessEx));
                         })
                 )
                 .authorizeHttpRequests(auth -> auth

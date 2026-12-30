@@ -1,3 +1,7 @@
+```
+
+```
+
 # Hợp đồng API (API Contract) — docs-portal
 
 Tài liệu mô tả giao tiếp HTTP API giữa **Nhóm 2.1 ↔ Backend** và **Backend ↔ Frontend** (tổng hợp từ các controller hiện có trong `com.example.docsportal.api` và `mock-2.1`).
@@ -10,6 +14,7 @@ Tài liệu mô tả giao tiếp HTTP API giữa **Nhóm 2.1 ↔ Backend** và *
 - **Xác thực:** Header `X-API-Key: ${GROUP21_API_KEY}`
 
 ### 1.1 Kích hoạt phân tích repository
+
 - **Endpoint:** `POST /api/v1/docs/analyze`
 - **Request Body:**
   ```json
@@ -28,6 +33,7 @@ Tài liệu mô tả giao tiếp HTTP API giữa **Nhóm 2.1 ↔ Backend** và *
   ```
 
 ### 1.2 Lấy trạng thái & kết quả job
+
 - **Endpoint:** `GET /api/v1/docs/jobs/{jobId}`
 - **Response (`200 OK` khi `status = "done"`):**
   ```json
@@ -65,23 +71,91 @@ Tài liệu mô tả giao tiếp HTTP API giữa **Nhóm 2.1 ↔ Backend** và *
 ## 2. Giao tiếp Frontend ↔ Backend (`http://localhost:8080`)
 
 ### 2.1 Healthcheck
+
 - `GET /api/health` → `{ "status": "ok" }`
 
 ### 2.2 Quản lý & Phân tích dự án (`ProjectController`)
+
+- **OpenAPI:** [Hợp đồng API mục 2.2](openapi-project-analysis.json).
+
 - `GET /api/projects` → Danh sách các dự án đã lưu trong MySQL.
-- `POST /api/projects/analyze`
-  - **Request:** `{ "repo_url": "https://github.com/...", "branch": "main" }`
-  - **Luồng xử lý:** Gọi `Group21Client` (polling) → nạp MySQL (`IngestionService`) → đồng bộ mã nguồn vào `source_files` (`CodeSourceService`, có fallback `mock-2.1/sample-repo` khi chạy dữ liệu mẫu) → lập chỉ mục Qdrant (`IndexingService`).
-  - **Response (`200 OK`):** `{ "project_id", "job_id", "status", "commit_sha", "code_map", "documents" }`.
+
+- **Endpoint:** `POST /api/projects/analyze`
+- **Request Body** (`branch` mặc định là `main`):
+  ```json
+  {
+    "repo_url": "https://github.com/owner/repo",
+    "branch": "main"
+  }
+  ```
+- **Response (`202 Accepted`):** Trả trạng thái `queued` sau khi lưu job. Header `Location` trỏ đến `/api/projects/{id}/analysis?job_id={jobId}`.
+- **Response (`409 Conflict`):** Trả `ALREADY_ANALYZING` kèm `projectId` để giao diện chuyển sang theo dõi job đang chạy.
+
+- **Endpoint:** `GET /api/projects/{id}/analysis` (tùy chọn `job_id` để đọc đúng job đang theo dõi).
+- **Response (`200 OK`):** Trả trạng thái job được chỉ định hoặc job gần nhất nếu bỏ qua `job_id`. Khi hoàn tất, `result` chứa `commit_sha`, `affected_doc_ids`, `code_map` và `documents`.
+  ```json
+  {
+    "project_id": 42,
+    "job_id": "job-001",
+    "status": "processing",
+    "stage": "source_sync",
+    "progress_percent": 65,
+    "message": "Đang đồng bộ mã nguồn",
+    "elapsed_seconds": 24,
+    "updated_at": "2026-12-29T08:00:00Z",
+    "error_code": null,
+    "error_message": null
+  }
+  ```
+- **Response (`404 Not Found`):** Trả `NOT_FOUND` nếu không tìm thấy dự án hoặc chưa có job.
+- **Lưu ý:** `job_id` là mã theo dõi ổn định của backend. Khi đọc được job đã thất bại, endpoint vẫn trả `200 OK` với `status: failed`, `error_code` và `error_message`.
+- **Tiến trình:** Chờ xử lý (0%), phân tích Nhóm 2.1 (5–65%), đồng bộ mã nguồn (65%), nạp dữ liệu (80%) và lập chỉ mục (95–99%). Khi lập chỉ mục, `message` báo số chunk đã xử lý trên tổng số chunk, gồm cả chunk được dùng lại. Job đạt 100% khi hoàn tất. Nhánh phụ hoặc thay đổi lớn chờ duyệt có thể kết thúc sau bước đồng bộ và so sánh.
+
+- **Định dạng response lỗi:**
+  ```json
+  {
+    "code": "ALREADY_ANALYZING",
+    "message": "Dự án này đang được phân tích",
+    "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+    "projectId": 42
+  }
+  ```
+  - `code`, `message` và `requestId` có trong mọi response lỗi HTTP. `message` là thông điệp an toàn và `requestId` dùng để tra log.
+  - `VALIDATION_ERROR` có thêm `fieldErrors` gồm các cặp `field` và `message`.
+  - `RATE_LIMITED` và `GROUP21_UNAVAILABLE` có header `Retry-After` khi dịch vụ 2.1 cung cấp thời gian chờ. Giá trị là số giây hoặc HTTP-date. Giao diện có thể dùng giá trị này để hiển thị thời gian còn lại trước khi thử lại.
+  - HTTP status dưới đây áp dụng khi lỗi được trả trực tiếp qua HTTP. Lỗi phát sinh sau khi chấp nhận job được lưu vào `error_code` và `error_message`. Với `GROUP21_JOB_FAILED`, giữ nguyên `error.message` từ 2.1 nếu an toàn, hoặc dùng thông báo gợi ý nếu không có thông điệp an toàn.
+
+- **Mã lỗi backend:**
+  - `VALIDATION_ERROR` (`400`) → Dữ liệu nhập không hợp lệ. Thông báo gợi ý: “Dữ liệu nhập không hợp lệ. Kiểm tra các trường được báo lỗi.”
+  - `SESSION_EXPIRED` (`401`) → Token hết hạn hoặc không hợp lệ. Thông báo gợi ý: “Phiên đăng nhập đã hết hạn”
+  - `FORBIDDEN` (`403`) → Không đủ quyền. Thông báo gợi ý: “Bạn không có quyền sử dụng chức năng này”
+  - `NOT_FOUND` (`404`) → Không tìm thấy dự án, tài liệu, file hoặc bản ghi phân tích. Thông báo gợi ý: “Không tìm thấy nội dung yêu cầu”
+  - `ALREADY_ANALYZING` (`409`) → Dự án đang được phân tích. Thông báo gợi ý: “Dự án này đang được phân tích”
+  - `RATE_LIMITED` (`429`) → Vượt giới hạn tần suất. Thông báo gợi ý: “Thử lại sau thời gian chờ được cung cấp”
+  - `GROUP21_UNAVAILABLE` (`503`) → Dịch vụ phân tích Nhóm 2.1 không khả dụng. Thông báo gợi ý: “Dịch vụ phân tích tạm thời không khả dụng”
+  - `GROUP21_TIMEOUT` (`504`) → Hết thời gian chờ Nhóm 2.1. Thông báo gợi ý: “Dịch vụ phân tích phản hồi quá lâu. Vui lòng thử lại.”
+  - `GROUP21_JOB_FAILED` (`502`) → Job Nhóm 2.1 trả failed. Thông báo gợi ý: “Phân tích thất bại”
+  - `LLM_UNAVAILABLE` (`503`) → Không gọi được mô hình AI. Thông báo gợi ý: “Không kết nối được dịch vụ AI”
+  - `LLM_TIMEOUT` (`504`) → Mô hình AI phản hồi quá lâu. Thông báo gợi ý: “AI phản hồi quá lâu”
+  - `LLM_BAD_OUTPUT` (`502`) → Mô hình AI trả sai định dạng sau khi thử lại. Thông báo gợi ý: “AI trả về kết quả không hợp lệ, hãy thử lại”
+  - `VECTOR_DB_UNAVAILABLE` (`503`) → Vector DB không khả dụng. Thông báo gợi ý: “Hệ thống tìm kiếm tạm thời lỗi”
+  - `GITHUB_UNAVAILABLE` (`502`) → Không lấy được mã nguồn hoặc diff từ GitHub. Thông báo gợi ý: “Không truy cập được GitHub, kiểm tra repo có công khai”
+  - `INTERNAL_ERROR` (`500`) → Lỗi không lường trước. Thông báo gợi ý: “Đã xảy ra lỗi. Dùng requestId để tra cứu.”
+- **Mã lỗi do giao diện xác định:**
+  - `NETWORK_OFFLINE` → Trình duyệt mất kết nối. Thông báo gợi ý: “Bạn đang offline. Câu hỏi đã được giữ lại, hãy gửi lại khi có mạng”
+  - `REQUEST_TIMEOUT` → Hết thời gian chờ ở giao diện. Thông báo gợi ý: “Máy chủ phản hồi quá lâu. Thử lại”
 
 ### 2.3 Tài liệu & Cây thư mục (`ProjectDocsController`, `DocController`)
+
 - `GET /api/projects/{projectId}/docs` → Trả về `{ projectId, totalDocs, tree }` (cây thư mục dựng từ `path`).
 - `GET /api/docs/{docId}` → Trả về chi tiết tài liệu (`markdown`, `mermaidDiagram`, `sourceNodeIds`, `specs`).
 
 ### 2.4 Bản đồ hàm (`NodeController`)
+
 - `GET /api/nodes/{nodeId}?projectId=...` → Trả về thông tin node, danh sách hàm gọi đi (`outgoingCalls`) và gọi tới (`incomingCalls`).
 
 ### 2.5 Xem mã nguồn theo dòng (`SourceFileController`)
+
 - `GET /api/files?projectId=1&path=...&start=1&end=...` (tùy chọn `commitSha`)
 - **Response (`200 OK`):**
   ```json
@@ -97,6 +171,7 @@ Tài liệu mô tả giao tiếp HTTP API giữa **Nhóm 2.1 ↔ Backend** và *
   ```
 
 ### 2.6 Endpoint kiểm thử Tìm kiếm & Lập chỉ mục (`SearchDebugController` — tạm)
+
 - `POST /api/projects/{projectId}/index?commitSha=...`
 - `GET /api/projects/{projectId}/search/docs?q=...&k=5`
 - `GET /api/projects/{projectId}/search/nodes?q=...&filePath=...&limit=10`

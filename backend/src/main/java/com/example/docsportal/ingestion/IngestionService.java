@@ -1,6 +1,7 @@
 package com.example.docsportal.ingestion;
 
 import com.example.docsportal.domain.IngestionRepository;
+import com.example.docsportal.domain.ProjectStatus;
 import com.example.docsportal.dto.CodeMapNode;
 import com.example.docsportal.dto.DocumentDto;
 import com.example.docsportal.dto.JobResult;
@@ -67,6 +68,16 @@ public class IngestionService {
         ingestionRepository.upsertAnalysisJob(projectId, result.jobId(), result.commitSha(), jobStatus);
         ingestionRepository.updateProjectAfterIngest(projectId, result.commitSha(), result.jobId());
 
+        return ingestResult(projectId, result);
+    }
+
+    @Transactional
+    public void ingestAnalysis(long projectId, String jobId, JobResult result) {
+        ingestResult(projectId, result);
+        ingestionRepository.updateProjectAfterIngest(projectId, result.commitSha(), jobId, ProjectStatus.ANALYZING);
+    }
+
+    private IngestionStats ingestResult(long projectId, JobResult result) {
         Map<String, Long> nodeIdToPk = upsertCodeMapNodes(projectId, result.codeMap());
         replaceAndInsertNodeCalls(projectId, result.codeMap(), nodeIdToPk);
         upsertDocumentsAndSpecs(projectId, result.documents());

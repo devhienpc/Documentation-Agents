@@ -95,6 +95,15 @@ public class IndexingService {
      * Lập chỉ mục toàn bộ tài liệu của dự án tại {@code commitSha}.
      */
     public IndexStats indexProject(Long projectId, String commitSha) {
+        return indexProject(projectId, commitSha, (processed, total) -> {});
+    }
+
+    @FunctionalInterface
+    public interface ChunkProgress {
+        void update(int processed, int total);
+    }
+
+    public IndexStats indexProject(Long projectId, String commitSha, ChunkProgress progress) {
         if (projectId == null) {
             throw new IllegalArgumentException("projectId không được null");
         }
@@ -180,6 +189,7 @@ public class IndexingService {
         }
 
         // Nhúng và upsert theo lô (batchSize) kèm retry và ghi log tiến độ
+        progress.update(skippedChunks, totalChunks);
         if (chunksToEmbed.isEmpty()) {
             log.info("Tiến độ lập chỉ mục [project={}, commit={}]: đã xử lý {}/{} chunk (0 chunk mới, 0 chunk đổi, {} chunk bỏ qua).",
                     projectId, cleanCommitSha, totalChunks, totalChunks, skippedChunks);
@@ -189,6 +199,7 @@ public class IndexingService {
                 int end = Math.min(start + batchSize, totalToProcess);
                 List<Chunk> batch = chunksToEmbed.subList(start, end);
                 embedAndUpsertBatchWithRetry(batch);
+                progress.update(skippedChunks + end, totalChunks);
                 log.info("Tiến độ lập chỉ mục [project={}, commit={}]: đã xử lý {}/{} chunk cần cập nhật (tổng {} chunk).",
                         projectId, cleanCommitSha, end, totalToProcess, totalChunks);
             }

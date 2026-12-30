@@ -1,0 +1,900 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Documentation Agents API – Quản lý và phân tích dự án",
+    "version": "1.0.0",
+    "description": "Hợp đồng mục 2.2. POST ghi nhận job và trả trước khi phân tích. Hai mã NETWORK_OFFLINE và REQUEST_TIMEOUT do giao diện xác định."
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/projects": {
+      "get": {
+        "operationId": "listProjects",
+        "summary": "Liệt kê dự án",
+        "responses": {
+          "200": {
+            "description": "Danh sách dự án",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Project"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/SESSION_EXPIRED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "500": {
+            "$ref": "#/components/responses/INTERNAL_ERROR"
+          }
+        }
+      }
+    },
+    "/api/projects/analyze": {
+      "post": {
+        "operationId": "startProjectAnalysis",
+        "summary": "Ghi nhận yêu cầu phân tích",
+        "description": "Dành cho DEV và ADMIN. Lỗi phát sinh sau khi chấp nhận job được lưu và trả qua endpoint trạng thái.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnalyzeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Đã ghi nhận job",
+            "headers": {
+              "Location": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uri-reference"
+                },
+                "example": "/api/projects/42/analysis?job_id=job-001"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisStatus"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/VALIDATION_ERROR"
+          },
+          "401": {
+            "$ref": "#/components/responses/SESSION_EXPIRED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "409": {
+            "$ref": "#/components/responses/ALREADY_ANALYZING"
+          },
+          "500": {
+            "$ref": "#/components/responses/INTERNAL_ERROR"
+          }
+        }
+      }
+    },
+    "/api/projects/{id}/analysis": {
+      "get": {
+        "operationId": "getProjectAnalysis",
+        "summary": "Đọc trạng thái job phân tích gần nhất",
+        "description": "Đọc job được chỉ định hoặc job gần nhất. Job thất bại vẫn trả HTTP 200 kèm trạng thái failed và thông tin lỗi đã lưu.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "job_id",
+            "in": "query",
+            "required": false,
+            "description": "Mã theo dõi ổn định mà backend trả về khi ghi nhận job.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Trạng thái đã lưu",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalysisStatus"
+                }
+              }
+            },
+            "headers": {
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/VALIDATION_ERROR"
+          },
+          "401": {
+            "$ref": "#/components/responses/SESSION_EXPIRED"
+          },
+          "403": {
+            "$ref": "#/components/responses/FORBIDDEN"
+          },
+          "404": {
+            "$ref": "#/components/responses/NOT_FOUND"
+          },
+          "500": {
+            "$ref": "#/components/responses/INTERNAL_ERROR"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "headers": {
+      "RetryAfter": {
+        "description": "Thời gian chờ trước khi thử lại nếu dịch vụ cung cấp. Có thể là số giây hoặc HTTP-date.",
+        "schema": {
+          "type": "string"
+        },
+        "example": "30"
+      }
+    },
+    "schemas": {
+      "ApiError": {
+        "type": "object",
+        "required": [
+          "code",
+          "message",
+          "requestId"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "VALIDATION_ERROR",
+              "SESSION_EXPIRED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "ALREADY_ANALYZING",
+              "RATE_LIMITED",
+              "GROUP21_UNAVAILABLE",
+              "GROUP21_TIMEOUT",
+              "GROUP21_JOB_FAILED",
+              "LLM_UNAVAILABLE",
+              "LLM_TIMEOUT",
+              "LLM_BAD_OUTPUT",
+              "VECTOR_DB_UNAVAILABLE",
+              "GITHUB_UNAVAILABLE",
+              "INTERNAL_ERROR"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      },
+      "FieldError": {
+        "type": "object",
+        "required": [
+          "field",
+          "message"
+        ],
+        "properties": {
+          "field": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "AnalyzeRequest": {
+        "type": "object",
+        "required": [
+          "repo_url"
+        ],
+        "properties": {
+          "repo_url": {
+            "type": "string",
+            "minLength": 1,
+            "example": "https://github.com/example/repo"
+          },
+          "branch": {
+            "type": "string",
+            "default": "main"
+          }
+        }
+      },
+      "AnalysisStatus": {
+        "type": "object",
+        "required": [
+          "project_id",
+          "job_id",
+          "status",
+          "stage",
+          "progress_percent",
+          "message",
+          "elapsed_seconds",
+          "updated_at",
+          "error_code",
+          "error_message"
+        ],
+        "properties": {
+          "project_id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "job_id": {
+            "type": "string",
+            "minLength": 1,
+            "description": "Mã theo dõi ổn định của backend."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "processing",
+              "done",
+              "failed"
+            ]
+          },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "group21_analysis",
+              "source_sync",
+              "ingestion",
+              "indexing",
+              "completed",
+              "failed"
+            ]
+          },
+          "progress_percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "elapsed_seconds": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "VALIDATION_ERROR",
+              "SESSION_EXPIRED",
+              "FORBIDDEN",
+              "NOT_FOUND",
+              "ALREADY_ANALYZING",
+              "RATE_LIMITED",
+              "GROUP21_UNAVAILABLE",
+              "GROUP21_TIMEOUT",
+              "GROUP21_JOB_FAILED",
+              "LLM_UNAVAILABLE",
+              "LLM_TIMEOUT",
+              "LLM_BAD_OUTPUT",
+              "VECTOR_DB_UNAVAILABLE",
+              "GITHUB_UNAVAILABLE",
+              "INTERNAL_ERROR",
+              null
+            ]
+          },
+          "error_message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "result": {
+            "$ref": "#/components/schemas/AnalysisResult",
+            "description": "Kết quả khi có dữ liệu phân tích hoàn tất."
+          }
+        }
+      },
+      "AnalysisResult": {
+        "type": "object",
+        "required": [
+          "commit_sha",
+          "code_map",
+          "documents"
+        ],
+        "properties": {
+          "commit_sha": {
+            "type": "string"
+          },
+          "affected_doc_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "code_map": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "documents": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "repoUrl",
+          "latestCommitSha",
+          "lastJobId",
+          "status",
+          "lastAnalyzedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 1
+          },
+          "name": {
+            "type": "string"
+          },
+          "repoUrl": {
+            "type": "string"
+          },
+          "latestCommitSha": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lastJobId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "lastAnalyzedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      }
+    },
+    "responses": {
+      "VALIDATION_ERROR": {
+        "description": "Dữ liệu nhập không hợp lệ",
+        "x-http-status": 400,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "fieldErrors"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "VALIDATION_ERROR"
+                    },
+                    "fieldErrors": {
+                      "type": "array",
+                      "minItems": 1,
+                      "items": {
+                        "$ref": "#/components/schemas/FieldError"
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "VALIDATION_ERROR",
+              "message": "Dữ liệu nhập không hợp lệ. Kiểm tra các trường được báo lỗi.",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "fieldErrors": [
+                {
+                  "field": "repo_url",
+                  "message": "repo_url không được để trống"
+                }
+              ]
+            }
+          }
+        }
+      },
+      "SESSION_EXPIRED": {
+        "description": "Token hết hạn hoặc không hợp lệ",
+        "x-http-status": 401,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "SESSION_EXPIRED"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "SESSION_EXPIRED",
+              "message": "Phiên đăng nhập đã hết hạn",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "FORBIDDEN": {
+        "description": "Không đủ quyền",
+        "x-http-status": 403,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "FORBIDDEN"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "FORBIDDEN",
+              "message": "Bạn không có quyền sử dụng chức năng này",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "NOT_FOUND": {
+        "description": "Không tìm thấy dự án, tài liệu, file hoặc bản ghi phân tích",
+        "x-http-status": 404,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "NOT_FOUND"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "NOT_FOUND",
+              "message": "Không tìm thấy nội dung yêu cầu",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "ALREADY_ANALYZING": {
+        "description": "Dự án đang được phân tích",
+        "x-http-status": 409,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "projectId"
+                  ],
+                  "properties": {
+                    "code": {
+                      "const": "ALREADY_ANALYZING"
+                    },
+                    "projectId": {
+                      "type": "integer",
+                      "format": "int64",
+                      "minimum": 1
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "ALREADY_ANALYZING",
+              "message": "Dự án này đang được phân tích",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "projectId": 42
+            }
+          }
+        }
+      },
+      "RATE_LIMITED": {
+        "description": "Vượt giới hạn tần suất",
+        "x-http-status": 429,
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "RATE_LIMITED"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "RATE_LIMITED",
+              "message": "Thử lại sau thời gian chờ được cung cấp",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "GROUP21_UNAVAILABLE": {
+        "description": "Dịch vụ phân tích Nhóm 2.1 không khả dụng",
+        "x-http-status": 503,
+        "headers": {
+          "Retry-After": {
+            "$ref": "#/components/headers/RetryAfter"
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "GROUP21_UNAVAILABLE"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "GROUP21_UNAVAILABLE",
+              "message": "Dịch vụ phân tích tạm thời không khả dụng",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "GROUP21_TIMEOUT": {
+        "description": "Hết thời gian chờ Nhóm 2.1",
+        "x-http-status": 504,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "GROUP21_TIMEOUT"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "GROUP21_TIMEOUT",
+              "message": "Dịch vụ phân tích phản hồi quá lâu. Vui lòng thử lại.",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "GROUP21_JOB_FAILED": {
+        "description": "Job Nhóm 2.1 trả failed",
+        "x-http-status": 502,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "GROUP21_JOB_FAILED"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "GROUP21_JOB_FAILED",
+              "message": "Phân tích thất bại",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "LLM_UNAVAILABLE": {
+        "description": "Không gọi được mô hình AI",
+        "x-http-status": 503,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "LLM_UNAVAILABLE"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "LLM_UNAVAILABLE",
+              "message": "Không kết nối được dịch vụ AI",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "LLM_TIMEOUT": {
+        "description": "Mô hình AI phản hồi quá lâu",
+        "x-http-status": 504,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "LLM_TIMEOUT"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "LLM_TIMEOUT",
+              "message": "AI phản hồi quá lâu",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "LLM_BAD_OUTPUT": {
+        "description": "Mô hình AI trả sai định dạng sau khi thử lại",
+        "x-http-status": 502,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "LLM_BAD_OUTPUT"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "LLM_BAD_OUTPUT",
+              "message": "AI trả về kết quả không hợp lệ, hãy thử lại",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "VECTOR_DB_UNAVAILABLE": {
+        "description": "Vector DB không khả dụng",
+        "x-http-status": 503,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "VECTOR_DB_UNAVAILABLE"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "VECTOR_DB_UNAVAILABLE",
+              "message": "Hệ thống tìm kiếm tạm thời lỗi",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "GITHUB_UNAVAILABLE": {
+        "description": "Không lấy được mã nguồn hoặc diff từ GitHub",
+        "x-http-status": 502,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "GITHUB_UNAVAILABLE"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "GITHUB_UNAVAILABLE",
+              "message": "Không truy cập được GitHub, kiểm tra repo có công khai",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      },
+      "INTERNAL_ERROR": {
+        "description": "Lỗi không lường trước",
+        "x-http-status": 500,
+        "content": {
+          "application/json": {
+            "schema": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/ApiError"
+                },
+                {
+                  "type": "object",
+                  "required": [],
+                  "properties": {
+                    "code": {
+                      "const": "INTERNAL_ERROR"
+                    }
+                  }
+                }
+              ]
+            },
+            "example": {
+              "code": "INTERNAL_ERROR",
+              "message": "Đã xảy ra lỗi. Dùng requestId để tra cứu.",
+              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+            }
+          }
+        }
+      }
+    }
+  }
+}
