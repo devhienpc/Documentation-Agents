@@ -229,4 +229,21 @@ class ChatAgentServiceV2Test {
         assertEquals(3900, summary.totalTokens());
         assertEquals(1300.0, summary.avgTokens(), 0.001);
     }
+
+    @Test
+    void v3ThrowsLlmBadOutputAfterRetryWhenModelReturnsInvalidJson() {
+        AtomicInteger calls = new AtomicInteger();
+        ChatAgentService s = service(scripted(List.of(
+                "not a json response",
+                "still not valid json"
+        ), calls));
+
+        LLMException ex = org.junit.jupiter.api.Assertions.assertThrows(
+                LLMException.class,
+                () -> s.ask(1L, null, SHA, "login ở đâu?", "v3")
+        );
+        assertEquals(LLMErrorCode.LLM_BAD_OUTPUT, ex.getErrorCode());
+        assertEquals(502, ex.getHttpStatus().value());
+        assertEquals(2, calls.get());
+    }
 }

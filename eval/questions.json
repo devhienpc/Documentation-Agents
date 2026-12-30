@@ -285,5 +285,279 @@
     "expected_doc_ids": [],
     "expected_node_ids": [],
     "expected_spec_key_contains": []
+  },
+  {
+    "id": "q26",
+    "type": "single_file",
+    "note": "Tuần 6 - Đã đối chiếu TodoAppCloud@58629bb3d8713716511c1c59263c3f8c86816474",
+    "question": "Hàm normalizeSharedWith chuẩn hóa danh sách thành viên chia sẻ dự án như thế nào và gán giá trị mặc định gì cho role và status?",
+    "expected_doc_ids": ["doc_fn_server_routes_projects_normalize_shared_with"],
+    "expected_node_ids": ["fn_server_routes_projects_normalize_shared_with"],
+    "expected_spec_key_contains": ["Mục đích", "Luồng xử lý"]
+  },
+  {
+    "id": "q27",
+    "type": "single_file",
+    "note": "Tuần 6 - Đã đối chiếu TodoAppCloud@58629bb3d8713716511c1c59263c3f8c86816474",
+    "question": "Endpoint DELETE /api/folders/:id xử lý việc xóa thư mục và các dự án tham chiếu tới thư mục đó như thế nào?",
+    "expected_doc_ids": ["doc_fn_server_routes_folders_delete_api_folders_id"],
+    "expected_node_ids": ["fn_server_routes_folders_delete_api_folders_id"],
+    "expected_spec_key_contains": ["Mục đích", "Luồng xử lý"]
+  },
+  {
+    "id": "q28",
+    "type": "single_file",
+    "note": "Tuần 6 - Đã đối chiếu TodoAppCloud@58629bb3d8713716511c1c59263c3f8c86816474",
+    "question": "Endpoint PATCH /api/tasks/:id/toggle cập nhật những trường nào của task khi đổi trạng thái hoàn thành?",
+    "expected_doc_ids": ["doc_fn_server_routes_tasks_patch_api_tasks_id_toggle"],
+    "expected_node_ids": ["fn_server_routes_tasks_patch_api_tasks_id_toggle"],
+    "expected_spec_key_contains": ["Mục đích", "Luồng xử lý"]
+  },
+  {
+    "id": "q29",
+    "type": "single_file",
+    "note": "Tuần 6 - Đã đối chiếu TodoAppCloud@58629bb3d8713716511c1c59263c3f8c86816474",
+    "question": "Endpoint GET /api/health trong server/index.js trả về những thông tin gì để kiểm tra trạng thái hệ thống?",
+    "expected_doc_ids": ["doc_fn_server_index_get_api_health"],
+    "expected_node_ids": ["fn_server_index_get_api_health"],
+    "expected_spec_key_contains": ["Mục đích"]
+  },
+  {
+    "id": "q30",
+    "type": "single_file",
+    "note": "Tuần 6 - Đã đối chiếu TodoAppCloud@58629bb3d8713716511c1c59263c3f8c86816474",
+    "question": "Hàm groupTasksByDate trong src/utils/dates.js sắp xếp và gom nhóm danh sách công việc theo ngày như thế nào?",
+    "expected_doc_ids": ["doc_fn_src_utils_dates_group_tasks_by_date"],
+    "expected_node_ids": ["fn_src_utils_dates_group_tasks_by_date"],
+    "expected_spec_key_contains": ["Mục đích", "Luồng xử lý"]
+  },
+  {
+    "id": "q31",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng tạo dự án 3 file (useProjects -> client -> projects route)",
+    "question": "Luồng tạo mới dự án (project) đi từ hook frontend qua client API tới endpoint backend như thế nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_hooks_use_projects_use_projects_add_project",
+      "doc_fn_src_api_client_request",
+      "doc_fn_server_routes_projects_post_api_projects"
+    ],
+    "expected_node_ids": [
+      "fn_src_hooks_use_projects_use_projects_add_project",
+      "fn_src_api_client_request",
+      "fn_server_routes_projects_post_api_projects"
+    ],
+    "expected_spec_key_contains": ["Luồng xử lý"]
+  },
+  {
+    "id": "q32",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng chia sẻ dự án 3 file (ShareProjectModal -> useProjects -> projects route)",
+    "question": "Khi người dùng thêm thành viên chia sẻ dự án, frontend kiểm tra email ở đâu và backend chuẩn hóa danh sách chia sẻ qua endpoint nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_components_modals_share_project_modal_share_project_modal_add_member",
+      "doc_fn_src_hooks_use_projects_use_projects_update_project",
+      "doc_fn_server_routes_projects_patch_api_projects_id"
+    ],
+    "expected_node_ids": [
+      "fn_src_components_modals_share_project_modal_share_project_modal_add_member",
+      "fn_src_hooks_use_projects_use_projects_update_project",
+      "fn_server_routes_projects_patch_api_projects_id"
+    ],
+    "expected_spec_key_contains": ["Luồng xử lý"]
+  },
+  {
+    "id": "q33",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng xóa thư mục 3 file (useFolders -> client -> folders route)",
+    "question": "Luồng xóa một thư mục (folder) từ frontend hook gửi request tới backend và cập nhật state cục bộ diễn ra qua những file nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_hooks_use_folders_use_folders_delete_folder",
+      "doc_fn_src_api_client_request",
+      "doc_fn_server_routes_folders_delete_api_folders_id"
+    ],
+    "expected_node_ids": [
+      "fn_src_hooks_use_folders_use_folders_delete_folder",
+      "fn_src_api_client_request",
+      "fn_server_routes_folders_delete_api_folders_id"
+    ],
+    "expected_spec_key_contains": ["Luồng xử lý"]
+  },
+  {
+    "id": "q34",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng toggle task 3 file (useTasks -> tasks route -> auth middleware)",
+    "question": "Khi người dùng bấm đánh dấu hoàn thành một task, frontend gọi hàm nào và backend xác thực rồi đảo trạng thái ở những file nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_hooks_use_tasks_use_tasks_toggle_task",
+      "doc_fn_server_routes_tasks_patch_api_tasks_id_toggle",
+      "doc_fn_server_middleware_auth_require_auth"
+    ],
+    "expected_node_ids": [
+      "fn_src_hooks_use_tasks_use_tasks_toggle_task",
+      "fn_server_routes_tasks_patch_api_tasks_id_toggle",
+      "fn_server_middleware_auth_require_auth"
+    ],
+    "expected_spec_key_contains": ["Luồng xử lý"]
+  },
+  {
+    "id": "q35",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng thêm nhanh task inline 3 file (AddTaskInline -> App -> useTasks)",
+    "question": "Luồng thêm nhanh công việc từ component AddTaskInline truyền dữ liệu qua App và hook useTasks như thế nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_components_common_add_task_inline_add_task_inline_handle_submit",
+      "doc_fn_src_app_app_handle_add_task",
+      "doc_fn_src_hooks_use_tasks_use_tasks_add_task"
+    ],
+    "expected_node_ids": [
+      "fn_src_components_common_add_task_inline_add_task_inline_handle_submit",
+      "fn_src_app_app_handle_add_task",
+      "fn_src_hooks_use_tasks_use_tasks_add_task"
+    ],
+    "expected_spec_key_contains": ["Luồng xử lý"]
+  },
+  {
+    "id": "q36",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng hiển thị Kanban BoardView 3 file (BoardView -> BoardCard -> dates)",
+    "question": "Giao diện bảng Kanban (BoardView) phân loại công việc theo thời gian và hiển thị từng thẻ bằng những component và hàm tiện ích ngày nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_components_views_board_view_board_view",
+      "doc_fn_src_components_board_board_card_board_card",
+      "doc_fn_src_utils_dates_is_today"
+    ],
+    "expected_node_ids": [
+      "fn_src_components_views_board_view_board_view",
+      "fn_src_components_board_board_card_board_card",
+      "fn_src_utils_dates_is_today"
+    ],
+    "expected_spec_key_contains": ["Mục đích", "Luồng xử lý"]
+  },
+  {
+    "id": "q37",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng hiển thị TodayView 3 file (TodayView -> dates -> TaskItem)",
+    "question": "Màn hình Hôm nay (TodayView) lọc các công việc đến hạn trong ngày và hiển thị từng dòng công việc bằng những hàm và component nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_components_views_today_view_today_view",
+      "doc_fn_src_utils_dates_is_today",
+      "doc_fn_src_components_common_task_item_task_item"
+    ],
+    "expected_node_ids": [
+      "fn_src_components_views_today_view_today_view",
+      "fn_src_utils_dates_is_today",
+      "fn_src_components_common_task_item_task_item"
+    ],
+    "expected_spec_key_contains": ["Mục đích", "Luồng xử lý"]
+  },
+  {
+    "id": "q38",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng đăng ký tài khoản 3 file (AuthGate -> client -> auth route)",
+    "question": "Luồng đăng ký tài khoản mới đi từ AuthGate ở frontend, lưu thông tin xác thực và tạo user cấp JWT ở backend qua những file nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_components_auth_auth_gate_auth_gate_handle_register",
+      "doc_fn_src_api_client_save_auth",
+      "doc_fn_server_routes_auth_post_api_auth_register"
+    ],
+    "expected_node_ids": [
+      "fn_src_components_auth_auth_gate_auth_gate_handle_register",
+      "fn_src_api_client_save_auth",
+      "fn_server_routes_auth_post_api_auth_register"
+    ],
+    "expected_spec_key_contains": ["Luồng xử lý"]
+  },
+  {
+    "id": "q39",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng lưu cài đặt giao diện 3 file (useSettings -> settingsData -> settings route)",
+    "question": "Khi người dùng lưu thay đổi cài đặt giao diện, frontend áp dụng theme và đồng bộ với endpoint backend qua những hàm và file nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_hooks_use_settings_use_settings_save_settings",
+      "doc_fn_src_data_settings_data_apply_theme_mode",
+      "doc_fn_server_routes_settings_patch_api_settings"
+    ],
+    "expected_node_ids": [
+      "fn_src_hooks_use_settings_use_settings_save_settings",
+      "fn_src_data_settings_data_apply_theme_mode",
+      "fn_server_routes_settings_patch_api_settings"
+    ],
+    "expected_spec_key_contains": ["Luồng xử lý"]
+  },
+  {
+    "id": "q40",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng bảng thống kê rủi ro 3 file (App -> InsightsPanel -> dates)",
+    "question": "Bảng thống kê InsightsPanel được gắn vào giao diện từ đâu và sắp xếp các công việc rủi ro/quá hạn dựa trên những hàm nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_app_app_render_with_insights",
+      "doc_fn_src_components_insights_insights_panel_sort_risk_tasks",
+      "doc_fn_src_utils_dates_is_past_date"
+    ],
+    "expected_node_ids": [
+      "fn_src_app_app_render_with_insights",
+      "fn_src_components_insights_insights_panel_sort_risk_tasks",
+      "fn_src_utils_dates_is_past_date"
+    ],
+    "expected_spec_key_contains": ["Mục đích", "Luồng xử lý"]
+  },
+  {
+    "id": "q41",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng tạo thư mục 3 file (FolderModal -> useFolders -> folders route)",
+    "question": "Luồng tạo mới thư mục từ hộp thoại FolderModal qua hook useFolders tới endpoint POST /api/folders được xử lý ở những file nào?",
+    "expected_doc_ids": [
+      "doc_fn_src_components_modals_folder_modal_folder_modal_handle_submit",
+      "doc_fn_src_hooks_use_folders_use_folders_add_folder",
+      "doc_fn_server_routes_folders_post_api_folders"
+    ],
+    "expected_node_ids": [
+      "fn_src_components_modals_folder_modal_folder_modal_handle_submit",
+      "fn_src_hooks_use_folders_use_folders_add_folder",
+      "fn_server_routes_folders_post_api_folders"
+    ],
+    "expected_spec_key_contains": ["Luồng xử lý"]
+  },
+  {
+    "id": "q42",
+    "type": "multi_file",
+    "note": "Tuần 6 - Luồng đăng xuất & xóa phiên 2 file (App -> client)",
+    "question": "Khi người dùng đăng xuất, hàm nào trong App xử lý và gọi hàm nào ở client API để xóa thông tin xác thực đã lưu?",
+    "expected_doc_ids": [
+      "doc_fn_src_app_app_handle_logout",
+      "doc_fn_src_api_client_clear_auth"
+    ],
+    "expected_node_ids": [
+      "fn_src_app_app_handle_logout",
+      "fn_src_api_client_clear_auth"
+    ],
+    "expected_spec_key_contains": ["Mục đích", "Luồng xử lý"]
+  },
+  {
+    "id": "q43",
+    "type": "trap",
+    "note": "Tuần 6 CÂU BẪY - Đã grep xác nhận không có google-calendar/googleapis/webhook trong TodoAppCloud@58629bb",
+    "question": "Cơ chế đồng bộ hai chiều với Google Calendar qua webhook và googleapis được cài đặt ở file nào?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
+  },
+  {
+    "id": "q44",
+    "type": "trap",
+    "note": "Tuần 6 CÂU BẪY - Đã grep xác nhận không có firebase/fcm trong TodoAppCloud@58629bb",
+    "question": "Hệ thống gửi thông báo đẩy Firebase Cloud Messaging (FCM) khi task sắp đến hạn được xử lý ở đâu?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
+  },
+  {
+    "id": "q45",
+    "type": "trap",
+    "note": "Tuần 6 CÂU BẪY - Đã grep xác nhận không có /auth/refresh, refreshToken, 2FA/TOTP trong TodoAppCloud@58629bb",
+    "question": "Endpoint làm mới token bằng Refresh Token (POST /api/auth/refresh) và xác thực 2 lớp (2FA/TOTP) nằm ở file nào?",
+    "expected_doc_ids": [],
+    "expected_node_ids": [],
+    "expected_spec_key_contains": []
   }
 ]
