@@ -1,4 +1,5 @@
 import type { JobProgress, JobResultData } from '../types/docs';
+import { normalizeProgress } from '../utils/analysisProgress';
 import {
   getAuthToken,
   normalizeUserRole,
@@ -28,10 +29,16 @@ export type ApiErrorKind =
   | 'forbidden'
   | 'not_found'
   | 'rate_limit'
+  | 'already_analyzing'
   | 'http'
   | 'timeout'
   | 'job_failed'
   | 'aborted';
+
+export interface ApiErrorMeta {
+  code?: string;
+  projectId?: string;
+}
 
 /**
  * Lỗi gọi API kèm loại lỗi để giao diện hiển thị thông báo dễ hiểu.
@@ -40,18 +47,23 @@ export class ApiError extends Error {
   readonly kind: ApiErrorKind;
   readonly status?: number;
   readonly retryAfterSeconds?: number;
+  readonly code?: string;
+  readonly projectId?: string;
 
   constructor(
     kind: ApiErrorKind,
     message: string,
     status?: number,
-    retryAfterSeconds?: number
+    retryAfterSeconds?: number,
+    meta?: ApiErrorMeta
   ) {
     super(message);
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
     this.retryAfterSeconds = retryAfterSeconds;
+    this.code = meta?.code;
+    this.projectId = meta?.projectId;
   }
 }
 
@@ -87,19 +99,45 @@ export function buildAuthHeaders(extraHeaders?: HeadersInit, includeJsonContentT
   return headers;
 }
 
-export async function extractServerErrorMessage(response: Response): Promise<string> {
+export interface ServerErrorDetails {
+  message: string;
+  code?: string;
+  projectId?: string;
+}
+
+export async function extractServerErrorDetails(response: Response): Promise<ServerErrorDetails> {
   try {
-    const errJson = (await response.json()) as { message?: unknown; error?: unknown };
+    const errJson = (await response.json()) as {
+      message?: unknown;
+      error?: unknown;
+      code?: unknown;
+      error_code?: unknown;
+      project_id?: unknown;
+      projectId?: unknown;
+    };
+    const rawCode = errJson?.code ?? errJson?.error_code ?? errJson?.error;
+    const code = typeof rawCode === 'string' && rawCode.trim() ? rawCode.trim() : undefined;
+    const rawProjectId = errJson?.project_id ?? errJson?.projectId;
+    const projectId =
+      rawProjectId !== undefined && rawProjectId !== null && String(rawProjectId).trim()
+        ? String(rawProjectId).trim()
+        : undefined;
     if (typeof errJson?.message === 'string' && errJson.message.trim()) {
-      return errJson.message.trim();
+      return { message: errJson.message.trim(), code, projectId };
     }
     if (typeof errJson?.error === 'string' && errJson.error.trim()) {
-      return errJson.error.trim();
+      return { message: errJson.error.trim(), code, projectId };
     }
+    return { message: '', code, projectId };
   } catch {
     // Bỏ qua nếu body lỗi không phải JSON
   }
-  return '';
+  return { message: '' };
+}
+
+export async function extractServerErrorMessage(response: Response): Promise<string> {
+  const details = await extractServerErrorDetails(response);
+  return details.message;
 }
 
 export interface ApiFetchOptions extends RequestInit {
@@ -113,7 +151,8 @@ export function handleHttpFailure(
   path: string,
   serverMsg: string,
   retryAfterHeader?: string | null,
-  suppressForbiddenBanner = false
+  suppressForbiddenBanner = false,
+  meta?: ApiErrorMeta
 ): never {
   if (status === 401) {
     if (path.includes('/auth/login')) {
@@ -152,6 +191,20 @@ export function handleHttpFailure(
       notifyForbidden(serverMsg || msg, path);
     }
     throw new ApiError('forbidden', msg, 403);
+  }
+
+  if (
+    status === 409 &&
+    (meta?.code?.toUpperCase() === 'ALREADY_ANALYZING' ||
+      serverMsg.toUpperCase().includes('ALREADY_ANALYZING'))
+  ) {
+    throw new ApiError(
+      'already_analyzing',
+      serverMsg || 'Dự án này đang được phân tích.',
+      409,
+      undefined,
+      { code: 'ALREADY_ANALYZING', projectId: meta?.projectId }
+    );
   }
 
   if (status === 429 || status === 503) {
@@ -210,14 +263,15 @@ async function request<T>(base: string, path: string, options: ApiFetchOptions):
   }
 
   if (!response.ok) {
-    const serverMsg = await extractServerErrorMessage(response);
+    const details = await extractServerErrorDetails(response);
     handleHttpFailure(
       response.status,
       response.statusText,
       path,
-      serverMsg,
+      details.message,
       response.headers?.get?.('Retry-After'),
-      suppressForbiddenBanner
+      suppressForbiddenBanner,
+      { code: details.code, projectId: details.projectId }
     );
   }
 
@@ -272,6 +326,87 @@ export function fetchJob(jobId: string, signal?: AbortSignal): Promise<JobRespon
       signal,
     }
   );
+}
+
+/** Trạng thái phân tích của một project (dùng cho trang /analyze/:projectId). */
+export interface ProjectStatusResponse {
+  projectId: string;
+  name?: string;
+  repoUrl?: string;
+  branch?: string;
+  commitSha?: string;
+  status: string;
+  jobId?: string;
+  progress?: JobProgress;
+  errorMessage?: string;
+}
+
+function mapProjectStatusPayload(
+  projectId: string,
+  raw: Record<string, unknown>
+): ProjectStatusResponse {
+  const rawErr = raw.error ?? raw.error_message ?? raw.errorMessage;
+  let errorMessage: string | undefined;
+  if (typeof rawErr === 'string' && rawErr.trim()) {
+    errorMessage = rawErr.trim();
+  } else if (rawErr && typeof rawErr === 'object' && 'message' in rawErr) {
+    const m = (rawErr as { message?: unknown }).message;
+    if (typeof m === 'string' && m.trim()) {
+      errorMessage = m.trim();
+    }
+  }
+
+  return {
+    projectId: String(raw.project_id ?? raw.projectId ?? raw.id ?? projectId),
+    name: typeof (raw.display_name ?? raw.displayName ?? raw.name) === 'string'
+      ? String(raw.display_name ?? raw.displayName ?? raw.name)
+      : undefined,
+    repoUrl: typeof (raw.repo_url ?? raw.repoUrl) === 'string'
+      ? String(raw.repo_url ?? raw.repoUrl)
+      : undefined,
+    branch: typeof raw.branch === 'string' ? raw.branch : undefined,
+    commitSha: typeof (raw.commit_sha ?? raw.commitSha ?? raw.latest_commit_sha ?? raw.latestCommitSha) === 'string'
+      ? String(raw.commit_sha ?? raw.commitSha ?? raw.latest_commit_sha ?? raw.latestCommitSha)
+      : undefined,
+    status: String(raw.status ?? 'analyzing'),
+    jobId: typeof (raw.job_id ?? raw.jobId ?? raw.last_job_id ?? raw.lastJobId) === 'string'
+      ? String(raw.job_id ?? raw.jobId ?? raw.last_job_id ?? raw.lastJobId)
+      : undefined,
+    progress: normalizeProgress(raw.progress ?? raw),
+    errorMessage,
+  };
+}
+
+/**
+ * GET /api/projects/:id/status: lấy trạng thái phân tích hiện tại của dự án.
+ * Nếu backend chưa bật endpoint /status (404), fallback sang GET /api/projects để đọc status mới nhất.
+ */
+export async function fetchProjectStatus(
+  projectId: string,
+  signal?: AbortSignal
+): Promise<ProjectStatusResponse> {
+  try {
+    const raw = await apiFetch<Record<string, unknown>>(
+      `/api/projects/${encodeURIComponent(projectId)}/status`,
+      { signal }
+    );
+    return mapProjectStatusPayload(projectId, raw ?? {});
+  } catch (err) {
+    if (err instanceof ApiError && err.kind === 'not_found') {
+      const list = await apiFetch<unknown>('/api/projects', { signal });
+      const rows = Array.isArray(list) ? list : [];
+      const matched = rows.find(
+        (item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === 'object') &&
+          String((item as Record<string, unknown>).id ?? (item as Record<string, unknown>).project_id ?? '') ===
+            String(projectId)
+      );
+      if (matched) {
+        return mapProjectStatusPayload(projectId, matched);
+      }
+    }
+    throw err;
+  }
 }
 
 export interface MockSampleAccount {
@@ -564,6 +699,13 @@ export function describeError(err: unknown): {
           retryAfterSeconds: seconds,
         };
       }
+      case 'already_analyzing':
+        return {
+          title: 'Dự án đang được phân tích',
+          detail:
+            err.message ||
+            'Dự án này đang được phân tích. Đang chuyển sang trang theo dõi tiến trình.',
+        };
       case 'forbidden':
         return {
           title: 'Từ chối quyền truy cập (HTTP 403)',

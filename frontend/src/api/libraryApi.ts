@@ -1,5 +1,6 @@
 import { ApiError, apiFetch } from './client';
 import { MOCK_LIBRARY_PROJECTS, type LibraryProject } from '../data/mockLibraryData';
+import { normalizeProgress } from '../utils/analysisProgress';
 
 export interface LibraryFetchResult {
   projects: LibraryProject[];
@@ -38,6 +39,7 @@ function mapProjectItem(raw: Record<string, unknown>): LibraryProject | null {
   const totalDocs = Number(raw.total_docs ?? raw.totalDocs ?? 0);
   const staleCount = Number(raw.stale_count ?? raw.staleCount ?? 0);
   const status = typeof raw.status === 'string' ? raw.status : undefined;
+  const progress = normalizeProgress(raw.progress ?? raw);
 
   return {
     projectId,
@@ -49,6 +51,7 @@ function mapProjectItem(raw: Record<string, unknown>): LibraryProject | null {
     totalDocs: Number.isFinite(totalDocs) ? totalDocs : 0,
     staleCount: Number.isFinite(staleCount) ? staleCount : 0,
     status,
+    progress,
   };
 }
 

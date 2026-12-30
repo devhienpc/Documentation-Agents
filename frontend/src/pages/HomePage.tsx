@@ -1,10 +1,11 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { describeError } from '../api/client';
+import { ApiError, describeError } from '../api/client';
 import { fetchLibraryProjects, findDuplicateLibraryProject } from '../api/libraryApi';
 import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import type { LibraryProject } from '../data/mockLibraryData';
 import { useAnalyzeJob } from '../hooks/useAnalyzeJob';
+import { formatAnalysisStage } from '../utils/analysisProgress';
 
 const DEFAULT_BRANCHES: string[] = ['main', 'master', 'develop'];
 
@@ -14,22 +15,6 @@ function parseOwnerRepo(url: string): { owner: string; repo: string } | null {
     return null;
   }
   return { owner: match[1], repo: match[2] };
-}
-
-const STAGE_LABELS: Record<string, string> = {
-  queued: 'Đang chờ trong hàng đợi',
-  cloning: 'Đang tải mã nguồn từ GitHub',
-  parsing: 'Đang phân tích cấu trúc mã nguồn',
-  generating_docs: 'Đang sinh tài liệu AI',
-  generating_overview: 'Đang tổng hợp kiến trúc tổng quan',
-  saving: 'Đang lưu kết quả',
-};
-
-function formatStageLabel(stage?: string): string {
-  if (!stage) {
-    return 'Đang phân tích...';
-  }
-  return STAGE_LABELS[stage] ?? stage;
 }
 
 const SAMPLE_REPOS = [
@@ -130,11 +115,52 @@ export default function HomePage() {
   const [duplicateConfirm, setDuplicateConfirm] = useState<PendingDuplicateConfirm | null>(null);
   const [elapsedTicker, setElapsedTicker] = useState<number>(0);
   const [retryCountdown, setRetryCountdown] = useState<number | null>(null);
+  const submittingRef = useRef<boolean>(false);
+  const lastMatchedProjectIdRef = useRef<string | undefined>(undefined);
 
   const repoUrl = analyzeCtx ? analyzeCtx.repoUrlInput : localRepoUrl;
   const setRepoUrl = analyzeCtx ? analyzeCtx.setRepoUrlInput : setLocalRepoUrl;
   const branch = analyzeCtx ? analyzeCtx.branchInput : localBranch;
   const setBranch = analyzeCtx ? analyzeCtx.setBranchInput : setLocalBranch;
+
+  // Khi backend trả về projectId ở trạng thái đang phân tích -> chuyển sang trang /analyze/:projectId
+  useEffect(() => {
+    if (state.phase === 'processing' && state.projectId) {
+      navigate(`/analyze/${encodeURIComponent(state.projectId)}`, {
+        replace: true,
+        state: {
+          repoUrl: state.repoUrl ?? repoUrl,
+          branch: state.branch ?? branch,
+          jobId: state.jobId,
+        },
+      });
+    }
+  }, [state.phase, state.projectId, state.repoUrl, state.branch, state.jobId, repoUrl, branch, navigate]);
+
+  // Khi gặp lỗi ALREADY_ANALYZING -> tự chuyển sang trang tiến trình kèm thông báo
+  useEffect(() => {
+    if (
+      state.phase === 'error' &&
+      state.error instanceof ApiError &&
+      state.error.kind === 'already_analyzing'
+    ) {
+      const targetId = state.error.projectId ?? lastMatchedProjectIdRef.current;
+      if (targetId) {
+        const noticeMsg =
+          state.error.message ||
+          'Dự án này đang được phân tích. Hệ thống đã chuyển bạn đến trang theo dõi tiến trình.';
+        reset();
+        navigate(`/analyze/${encodeURIComponent(targetId)}`, {
+          replace: true,
+          state: {
+            repoUrl: state.repoUrl ?? repoUrl,
+            branch: state.branch ?? branch,
+            notice: noticeMsg,
+          },
+        });
+      }
+    }
+  }, [state.phase, state.error, state.repoUrl, state.branch, repoUrl, branch, navigate, reset]);
 
   useEffect(() => {
     const parsed = parseOwnerRepo(repoUrl);
@@ -226,7 +252,7 @@ export default function HomePage() {
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (isBusy) {
+    if (isBusy || submittingRef.current) {
       return;
     }
 
@@ -242,6 +268,7 @@ export default function HomePage() {
       return;
     }
 
+    submittingRef.current = true;
     setUrlError(null);
     const cleanedUrl = trimmed.replace(/\/$/, '');
 
@@ -256,6 +283,7 @@ export default function HomePage() {
 
       const { projects } = await fetchLibraryProjects();
       const matched = findDuplicateLibraryProject(cleanedUrl, projects);
+      lastMatchedProjectIdRef.current = matched?.projectId;
       if (matched) {
         setDuplicateConfirm({
           cleanedUrl,
@@ -268,16 +296,19 @@ export default function HomePage() {
       // Nếu kiểm tra Kho tạm thời lỗi (không phải 403), vẫn tiếp tục luồng phân tích
     } finally {
       setIsCheckingDuplicate(false);
+      submittingRef.current = false;
     }
 
     void start(cleanedUrl, branch);
   };
 
   const handleConfirmUpdate = async () => {
-    if (!duplicateConfirm) {
+    if (!duplicateConfirm || submittingRef.current || isBusy) {
       return;
     }
-    const { cleanedUrl, branch: targetBranch } = duplicateConfirm;
+    submittingRef.current = true;
+    const { cleanedUrl, branch: targetBranch, existingProject } = duplicateConfirm;
+    lastMatchedProjectIdRef.current = existingProject.projectId;
     setDuplicateConfirm(null);
     setIsCheckingDuplicate(true);
     try {
@@ -289,6 +320,7 @@ export default function HomePage() {
       }
     } finally {
       setIsCheckingDuplicate(false);
+      submittingRef.current = false;
     }
     void start(cleanedUrl, targetBranch);
   };
@@ -503,7 +535,7 @@ export default function HomePage() {
               <div className="status-title-row">
                 <span className="status-spinner" aria-hidden="true" />
                 <strong className="status-box-title">
-                  {state.progress ? formatStageLabel(state.progress.stage) : 'Đang phân tích...'}
+                  {state.progress ? formatAnalysisStage(state.progress.stage) : 'Đang phân tích...'}
                 </strong>
               </div>
               <button type="button" className="status-link-btn" onClick={cancel}>

@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from './context/AuthContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
 import { CodeViewerProvider } from './context/CodeViewerContext';
 import AdminUsersPage from './pages/AdminUsersPage';
+import AnalyzeProgressPage from './pages/AnalyzeProgressPage';
 import ChatPage from './pages/ChatPage';
 import DocsPage from './pages/DocsPage';
 import DriftPage from './pages/DriftPage';
@@ -245,6 +246,14 @@ function AppShell() {
             element={
               <ProtectedRoute allowedRoles={['DEV', 'ADMIN']}>
                 <HomePage />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/analyze/:projectId"
+            element={
+              <ProtectedRoute allowedRoles={['DEV', 'ADMIN']}>
+                <AnalyzeProgressPage />
               </ProtectedRoute>
             }
           />

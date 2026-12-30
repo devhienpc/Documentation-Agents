@@ -1,3 +1,5 @@
+import type { JobProgress } from '../types/docs';
+
 export interface LibraryProject {
   projectId: string;
   name: string;
@@ -8,6 +10,7 @@ export interface LibraryProject {
   totalDocs: number;
   staleCount: number;
   status?: string;
+  progress?: JobProgress;
 }
 
 export const MOCK_LIBRARY_PROJECTS: LibraryProject[] = [

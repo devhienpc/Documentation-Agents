@@ -11,6 +11,7 @@ import {
 import { ApiError, analyzeViaBackend, fetchJob } from '../api/client';
 import type { AnalyzeState } from '../hooks/useAnalyzeJob';
 import { normalizeJobResult, type JobResultData } from '../types/docs';
+import { createJobFailedError } from '../utils/analysisProgress';
 
 const POLL_INTERVAL_MS = 1500;
 const MAX_WAIT_MS = 120_000;
@@ -175,7 +176,11 @@ export function AnalyzeProvider({ children }: { children: ReactNode }) {
 
     try {
       const analyzed = await analyzeViaBackend(repoUrl, branch, signal);
-      if (analyzed.status === 'done') {
+      const returnedProjectId =
+        analyzed.project_id !== undefined && analyzed.project_id !== null
+          ? String(analyzed.project_id)
+          : undefined;
+      if (analyzed.status === 'done' || analyzed.status === 'ready' || analyzed.status === 'READY') {
         const normalized = normalizeJobResult(analyzed as JobResultData);
         const result: JobResultData = {
           ...normalized,
@@ -184,6 +189,7 @@ export function AnalyzeProvider({ children }: { children: ReactNode }) {
         };
         setState({
           phase: 'done',
+          projectId: returnedProjectId,
           jobId: analyzed.job_id,
           repoUrl,
           branch,
@@ -194,21 +200,23 @@ export function AnalyzeProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (analyzed.status === 'failed' || analyzed.status === 'error') {
-        const msg =
-          typeof analyzed.error === 'string'
-            ? analyzed.error
-            : analyzed.error?.message ?? '';
-        throw new ApiError('job_failed', msg);
+        throw createJobFailedError(analyzed.error);
       }
 
       setState({
         phase: 'processing',
+        projectId: returnedProjectId,
         jobId: analyzed.job_id,
         repoUrl,
         branch,
         progress: analyzed.progress,
         usingMock: false,
       });
+
+      // Nếu backend đã trả về project_id ở chế độ bất đồng bộ, trang /analyze/:projectId sẽ đảm nhận polling
+      if (returnedProjectId) {
+        return;
+      }
 
       const deadline = Date.now() + MAX_WAIT_MS;
       for (;;) {
@@ -233,9 +241,7 @@ export function AnalyzeProvider({ children }: { children: ReactNode }) {
           return;
         }
         if (job.status === 'failed' || job.status === 'error') {
-          const msg =
-            typeof job.error === 'string' ? job.error : job.error?.message ?? '';
-          throw new ApiError('job_failed', msg);
+          throw createJobFailedError(job.error);
         }
         if (job.progress) {
           setState((prev) => ({

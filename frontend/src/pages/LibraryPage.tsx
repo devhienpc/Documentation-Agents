@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ApiError } from '../api/client';
+import { describeError } from '../api/client';
 import { deleteLibraryProject, fetchLibraryProjects } from '../api/libraryApi';
 import { useAuth } from '../context/AuthContext';
 import type { LibraryProject } from '../data/mockLibraryData';
+import { formatAnalysisStage, isAnalyzingStatus } from '../utils/analysisProgress';
 
 function formatAnalyzedDate(rawDate: string): string {
   if (!rawDate) {
@@ -77,11 +78,7 @@ export default function LibraryPage() {
         if (controller.signal.aborted) {
           return;
         }
-        if (err instanceof ApiError) {
-          setErrorMessage(err.message);
-        } else {
-          setErrorMessage('Không thể tải danh sách dự án trong Kho.');
-        }
+        setErrorMessage(describeError(err).detail);
       })
       .finally(() => {
         if (!controller.signal.aborted) {
@@ -127,13 +124,7 @@ export default function LibraryPage() {
       );
     } catch (err) {
       setPendingDelete(null);
-      if (err instanceof ApiError && err.kind === 'forbidden') {
-        setDeleteErrorMsg('Bạn không có quyền xóa kho tài liệu này. Vui lòng liên hệ Admin.');
-      } else if (err instanceof ApiError) {
-        setDeleteErrorMsg(`Xóa repo "${target.name}" thất bại: ${err.message}`);
-      } else {
-        setDeleteErrorMsg(`Xóa repo "${target.name}" thất bại. Vui lòng thử lại.`);
-      }
+      setDeleteErrorMsg(`Xóa repo "${target.name}" thất bại: ${describeError(err).detail}`);
     } finally {
       setDeletingProjectId(null);
     }
@@ -233,6 +224,12 @@ export default function LibraryPage() {
               const shortCommit = project.commitSha ? project.commitSha.slice(0, 8) : '—';
               const isDeletingThis = deletingProjectId === project.projectId;
               const isAnyDeleting = deletingProjectId !== null;
+              const isAnalyzing = isAnalyzingStatus(project.status);
+              const hasProgressPercent = typeof project.progress?.percent === 'number';
+              const cardTargetUrl =
+                isAnalyzing && canManageProjects
+                  ? `/analyze/${encodeURIComponent(project.projectId)}`
+                  : `/docs/${encodeURIComponent(project.projectId)}`;
 
               return (
                 <article
@@ -243,8 +240,13 @@ export default function LibraryPage() {
                     type="button"
                     className="library-card-body"
                     onClick={() =>
-                      navigate(`/docs/${encodeURIComponent(project.projectId)}`, {
-                        state: { projectId: project.projectId, project },
+                      navigate(cardTargetUrl, {
+                        state: {
+                          projectId: project.projectId,
+                          project,
+                          repoUrl: project.repoUrl,
+                          branch: project.branch,
+                        },
                       })
                     }
                   >
@@ -260,6 +262,34 @@ export default function LibraryPage() {
                     </div>
 
                     <p className="library-card-repo">{project.repoUrl || 'Chưa có repo_url'}</p>
+
+                    {canManageProjects && isAnalyzing && (
+                      <div
+                        className="library-card-progress"
+                        aria-label="Tiến trình phân tích dự án"
+                      >
+                        <div className="library-card-progress-head">
+                          <span className="library-card-progress-stage">
+                            {formatAnalysisStage(project.progress?.stage)}
+                          </span>
+                          {hasProgressPercent && (
+                            <span className="library-card-progress-pct">
+                              {project.progress!.percent}%
+                            </span>
+                          )}
+                        </div>
+                        <div className="progress-track library-card-progress-track" aria-hidden="true">
+                          {hasProgressPercent ? (
+                            <div
+                              className="progress-bar progress-bar--determinate"
+                              style={{ width: `${project.progress!.percent}%` }}
+                            />
+                          ) : (
+                            <div className="progress-bar progress-bar--indeterminate" />
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     <dl className="library-card-meta">
                       <div className="library-meta-item">
@@ -289,12 +319,17 @@ export default function LibraryPage() {
                         type="button"
                         className="library-open-btn"
                         onClick={() =>
-                          navigate(`/docs/${encodeURIComponent(project.projectId)}`, {
-                            state: { projectId: project.projectId, project },
+                          navigate(cardTargetUrl, {
+                            state: {
+                              projectId: project.projectId,
+                              project,
+                              repoUrl: project.repoUrl,
+                              branch: project.branch,
+                            },
                           })
                         }
                       >
-                        Xem tài liệu
+                        {isAnalyzing ? 'Xem tiến trình' : 'Xem tài liệu'}
                       </button>
                       <button
                         type="button"
