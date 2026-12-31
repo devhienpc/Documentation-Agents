@@ -17,9 +17,6 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZonedDateTime;
-import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
 import java.util.Locale;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
@@ -166,7 +163,7 @@ public class Group21Client {
             return false;
         }
         Instant now = Instant.now();
-        RetryAfter retryAfter = readRetryAfter(ex.getResponseHeaders(), now);
+        RetryAfter retryAfter = parseRetryAfter(ex, now);
         Duration delay = retryAfter == null ? Duration.ofSeconds(4L * (attempt + 1)) : retryAfter.delay();
         if (delay.compareTo(Duration.between(now, deadline)) >= 0) {
             return false;
@@ -193,7 +190,7 @@ public class Group21Client {
             default -> Kind.GROUP21_UNAVAILABLE;
         };
         RetryAfter retryAfter = status == 429 || status == 503
-                ? readRetryAfter(ex.getResponseHeaders(), Instant.now()) : null;
+                ? parseRetryAfter(ex, Instant.now()) : null;
         return new UpstreamFailure(kind, "Nhóm 2.1 trả HTTP " + status, ex,
                 retryAfter == null ? null : retryAfter.header());
     }
@@ -203,29 +200,10 @@ public class Group21Client {
         return new UpstreamFailure(kind, "Không gọi được dịch vụ Nhóm 2.1", ex);
     }
 
-    private static RetryAfter readRetryAfter(HttpHeaders headers, Instant now) {
-        String value = headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER);
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        String header = value.trim();
-        if (header.matches("[0-9]+")) {
-            try {
-                return new RetryAfter(header, Duration.ofSeconds(Long.parseLong(header)));
-            } catch (NumberFormatException ex) {
-                return null;
-            }
-        }
-        try {
-            Instant retryAt = ZonedDateTime.parse(header, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant();
-            Duration delay = retryAt.isAfter(now) ? Duration.between(now, retryAt) : Duration.ZERO;
-            return new RetryAfter(header, delay);
-        } catch (DateTimeParseException ex) {
-            return null;
-        }
+    private static RetryAfter parseRetryAfter(RestClientResponseException ex, Instant now) {
+        HttpHeaders headers = ex.getResponseHeaders();
+        return RetryAfter.parse(headers == null ? null : headers.getFirst(HttpHeaders.RETRY_AFTER), now);
     }
-
-    private record RetryAfter(String header, Duration delay) {}
 
     private static Duration minimum(Duration first, Duration second) {
         return first.compareTo(second) < 0 ? first : second;

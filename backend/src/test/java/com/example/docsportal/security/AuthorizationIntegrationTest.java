@@ -259,7 +259,11 @@ class AuthorizationIntegrationTest {
             assertNotNull(requestId);
             jsonPath("$.code").value(code).match(result);
             jsonPath("$.message").isNotEmpty().match(result);
-            jsonPath("$.requestId").value(requestId).match(result);
+            jsonPath("$.request_id").value(requestId).match(result);
+            jsonPath("$.status").value(result.getResponse().getStatus()).match(result);
+            jsonPath("$.path").value(result.getRequest().getRequestURI()).match(result);
+            jsonPath("$.timestamp").isNotEmpty().match(result);
+            jsonPath("$.details").isMap().match(result);
             jsonPath("$.trace").doesNotExist().match(result);
         };
     }

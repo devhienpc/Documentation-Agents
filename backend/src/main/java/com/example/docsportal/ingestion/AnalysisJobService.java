@@ -85,9 +85,11 @@ public class AnalysisJobService {
     @Transactional
     public AnalysisStatus enqueue(String repoUrl, String projectName, String branch) {
         long projectId = runs.lockProject(repoUrl, branch, projectName);
-        if (runs.hasActiveRun(projectId)) {
-            throw new AlreadyAnalyzingException(projectId);
-        }
+        runs.findActive(projectId).ifPresent(active -> {
+            var progress = new AlreadyAnalyzingException.Progress(active.status(), active.stage(),
+                    active.progressPercent(), active.message(), active.currentElapsedSeconds(), active.updatedAt());
+            throw new AlreadyAnalyzingException(projectId, active.jobId(), progress);
+        });
 
         String jobId = UUID.randomUUID().toString();
         runs.enqueue(projectId, jobId);

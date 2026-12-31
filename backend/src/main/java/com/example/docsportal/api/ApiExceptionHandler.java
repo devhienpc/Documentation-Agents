@@ -61,11 +61,6 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         HttpServletRequest servletRequest = webRequest.getRequest();
         List<ApiError.FieldError> fields = status.value() == 400 ? validationFields(ex) : List.of();
         ApiError error = ApiError.from(servletRequest, status, ex, fields);
-        if ((status.value() == 409 || status.value() == 422)
-                && ex instanceof ResponseStatusException explicit
-                && explicit.getCause() == null && explicit.getReason() != null) {
-            error = new ApiError(error.code(), explicit.getReason(), error.requestId(), null);
-        }
         HttpHeaders responseHeaders = new HttpHeaders();
         responseHeaders.putAll(headers);
         responseHeaders.setContentType(MediaType.APPLICATION_JSON);

@@ -80,7 +80,18 @@ class AnalysisRunIntegrationTest {
         mvc.perform(post("/api/projects/analyze").contentType(MediaType.APPLICATION_JSON).content(body))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("ALREADY_ANALYZING"))
-                .andExpect(jsonPath("$.projectId").value((int) queued.projectId()));
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.path").value("/api/projects/analyze"))
+                .andExpect(jsonPath("$.details.project_id").value((int) queued.projectId()))
+                .andExpect(jsonPath("$.details.job_id").value(queued.jobId()))
+                .andExpect(jsonPath("$.details.progress.status").value("queued"))
+                .andExpect(jsonPath("$.details.progress.stage").value("queued"))
+                .andExpect(jsonPath("$.details.progress.progress_percent").value(0))
+                .andExpect(jsonPath("$.details.retry_after_seconds").doesNotExist());
+        mvc.perform(post("/api/projects/analyze").contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+                .andExpect(jsonPath("$.details.field_errors[0].field").value("repo_url"));
         mvc.perform(get(location).param("job_id", queued.jobId()))
                 .andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
@@ -110,6 +121,15 @@ class AnalysisRunIntegrationTest {
             assertEquals(95, current.progressPercent());
             IndexingService.ChunkProgress progress = invocation.getArgument(2);
             progress.update(40, 120);
+            mvc.perform(post("/api/projects/analyze").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isConflict())
+                    .andExpect(jsonPath("$.details.job_id").value(queued.jobId()))
+                    .andExpect(jsonPath("$.details.progress.status").value("processing"))
+                    .andExpect(jsonPath("$.details.progress.stage").value("indexing"))
+                    .andExpect(jsonPath("$.details.progress.progress_percent").value(96))
+                    .andExpect(jsonPath("$.details.progress.message").value("Đã xử lý 40/120 chunk"))
+                    .andExpect(jsonPath("$.details.progress.elapsed_seconds").isNumber())
+                    .andExpect(jsonPath("$.details.progress.updated_at").isString());
             assertEquals(96, analysis.status(queued.projectId(), queued.jobId()).progressPercent());
             assertEquals("Đã xử lý 40/120 chunk", analysis.status(queued.projectId(), queued.jobId()).message());
             progress.update(120, 120);

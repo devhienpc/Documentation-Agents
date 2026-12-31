@@ -89,7 +89,7 @@ Tài liệu mô tả giao tiếp HTTP API giữa **Nhóm 2.1 ↔ Backend** và *
   }
   ```
 - **Response (`202 Accepted`):** Trả trạng thái `queued` sau khi lưu job. Header `Location` trỏ đến `/api/projects/{id}/analysis?job_id={jobId}`.
-- **Response (`409 Conflict`):** Trả `ALREADY_ANALYZING` kèm `projectId` để giao diện chuyển sang theo dõi job đang chạy.
+- **Response (`409 Conflict`):** Trả `ALREADY_ANALYZING` kèm `details.project_id`, `details.job_id` và `details.progress` để giao diện hiển thị tiến độ hiện tại, rồi gọi endpoint trạng thái để theo dõi tiếp.
 
 - **Endpoint:** `GET /api/projects/{id}/analysis` (tùy chọn `job_id` để đọc đúng job đang theo dõi).
 - **Response (`200 OK`):** Trả trạng thái job được chỉ định hoặc job gần nhất nếu bỏ qua `job_id`. Khi hoàn tất, `result` chứa `commit_sha`, `affected_doc_ids`, `code_map` và `documents`.
@@ -114,15 +114,29 @@ Tài liệu mô tả giao tiếp HTTP API giữa **Nhóm 2.1 ↔ Backend** và *
 - **Định dạng response lỗi:**
   ```json
   {
+    "timestamp": "2026-12-31T01:55:00Z",
+    "status": 409,
     "code": "ALREADY_ANALYZING",
-    "message": "Dự án này đang được phân tích",
-    "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159",
-    "projectId": 42
+    "message": "Dự án đang được phân tích, vui lòng theo dõi tiến trình hiện tại.",
+    "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+    "path": "/api/projects/analyze",
+    "details": {
+      "project_id": 42,
+      "job_id": "job-001",
+      "progress": {
+        "status": "processing",
+        "stage": "indexing",
+        "progress_percent": 96,
+        "message": "Đã xử lý 40/120 chunk",
+        "elapsed_seconds": 42,
+        "updated_at": "2026-12-31T01:54:58Z"
+      }
+    }
   }
   ```
-  - `code`, `message` và `requestId` có trong mọi response lỗi HTTP. `message` là thông điệp an toàn và `requestId` dùng để tra log.
-  - `VALIDATION_ERROR` có thêm `fieldErrors` gồm các cặp `field` và `message`.
-  - `RATE_LIMITED` và `GROUP21_UNAVAILABLE` có header `Retry-After` khi dịch vụ 2.1 cung cấp thời gian chờ. Giá trị là số giây hoặc HTTP-date. Giao diện có thể dùng giá trị này để hiển thị thời gian còn lại trước khi thử lại.
+  - `timestamp` là thời điểm tạo lỗi theo UTC, `status` khớp HTTP status, `path` là đường dẫn yêu cầu và `request_id` khớp header `X-Request-Id` để tra log.
+  - `VALIDATION_ERROR` có `details.field_errors` gồm các cặp `field` và `message`. `ALREADY_ANALYZING` có mã dự án, mã job và tiến độ của job tại thời điểm đọc trạng thái.
+  - `RATE_LIMITED` và `GROUP21_UNAVAILABLE` trả header `Retry-After` khi có và `details.retry_after_seconds` khi chuyển được giá trị đó sang số giây. `details` là đối tượng rỗng nếu lỗi không có thông tin bổ sung.
   - HTTP status dưới đây áp dụng khi lỗi được trả trực tiếp qua HTTP. Lỗi phát sinh sau khi chấp nhận job được lưu vào `error_code` và `error_message`. Với `GROUP21_JOB_FAILED`, giữ nguyên `error.message` từ 2.1 nếu an toàn, hoặc dùng thông báo gợi ý nếu không có thông điệp an toàn.
 
 - **Mã lỗi backend:**
@@ -140,7 +154,7 @@ Tài liệu mô tả giao tiếp HTTP API giữa **Nhóm 2.1 ↔ Backend** và *
   - `LLM_BAD_OUTPUT` (`502`) → Mô hình AI trả sai định dạng sau khi thử lại. Thông báo gợi ý: “AI trả về kết quả không hợp lệ, hãy thử lại”
   - `VECTOR_DB_UNAVAILABLE` (`503`) → Vector DB không khả dụng. Thông báo gợi ý: “Hệ thống tìm kiếm tạm thời lỗi”
   - `GITHUB_UNAVAILABLE` (`502`) → Không lấy được mã nguồn hoặc diff từ GitHub. Thông báo gợi ý: “Không truy cập được GitHub, kiểm tra repo có công khai”
-  - `INTERNAL_ERROR` (`500`) → Lỗi không lường trước. Thông báo gợi ý: “Đã xảy ra lỗi. Dùng requestId để tra cứu.”
+  - `INTERNAL_ERROR` (`500`) → Lỗi không lường trước. Thông báo gợi ý: “Đã xảy ra lỗi. Dùng request_id để tra cứu.”
 - **Mã lỗi do giao diện xác định:**
   - `NETWORK_OFFLINE` → Trình duyệt mất kết nối. Thông báo gợi ý: “Bạn đang offline. Câu hỏi đã được giữ lại, hãy gửi lại khi có mạng”
   - `REQUEST_TIMEOUT` → Hết thời gian chờ ở giao diện. Thông báo gợi ý: “Máy chủ phản hồi quá lâu. Thử lại”

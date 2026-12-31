@@ -4,6 +4,7 @@ import org.springframework.http.HttpStatus;
 
 import java.net.SocketTimeoutException;
 import java.net.http.HttpTimeoutException;
+import java.time.Instant;
 import java.util.concurrent.TimeoutException;
 
 public class UpstreamFailure extends RuntimeException {
@@ -43,6 +44,14 @@ public class UpstreamFailure extends RuntimeException {
     public String publicMessage() { return kind.message; }
 
     public String retryAfter() { return retryAfter; }
+
+    public Long retryAfterSeconds(Instant now) {
+        RetryAfter parsed = RetryAfter.parse(retryAfter, now);
+        if (parsed == null) {
+            return null;
+        }
+        return parsed.delay().getSeconds() + (parsed.delay().getNano() == 0 ? 0 : 1);
+    }
 
     public static boolean isTimeout(Throwable cause) {
         for (Throwable current = cause; current != null; current = current.getCause()) {

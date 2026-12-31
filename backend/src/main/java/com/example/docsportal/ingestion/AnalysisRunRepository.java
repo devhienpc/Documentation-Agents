@@ -63,10 +63,9 @@ class AnalysisRunRepository {
                 "SELECT id FROM projects WHERE repo_url = ? AND branch = ? FOR UPDATE", Long.class, repoUrl, branch);
     }
 
-    boolean hasActiveRun(long projectId) {
-        return jdbc.queryForObject("""
-                SELECT COUNT(*) FROM analysis_jobs WHERE project_id = ? AND active_slot = 1
-                """, Long.class, projectId) > 0;
+    Optional<Run> findActive(long projectId) {
+        return jdbc.query(READ_STATUS + "WHERE j.project_id = ? AND j.active_slot = 1",
+                ROW, projectId).stream().findFirst();
     }
 
     void enqueue(long projectId, String jobId) {

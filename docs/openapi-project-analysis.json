@@ -180,11 +180,24 @@
       "ApiError": {
         "type": "object",
         "required": [
+          "timestamp",
+          "status",
           "code",
           "message",
-          "requestId"
+          "request_id",
+          "path",
+          "details"
         ],
         "properties": {
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "integer",
+            "minimum": 400,
+            "maximum": 599
+          },
           "code": {
             "type": "string",
             "enum": [
@@ -208,9 +221,23 @@
           "message": {
             "type": "string"
           },
-          "requestId": {
+          "request_id": {
             "type": "string",
             "minLength": 1
+          },
+          "path": {
+            "type": "string",
+            "description": "Đường dẫn của yêu cầu, không gồm query string."
+          },
+          "details": {
+            "type": "object",
+            "properties": {
+              "retry_after_seconds": {
+                "type": "integer",
+                "format": "int64",
+                "minimum": 0
+              }
+            }
           }
         }
       },
@@ -439,18 +466,26 @@
                 },
                 {
                   "type": "object",
-                  "required": [
-                    "fieldErrors"
-                  ],
                   "properties": {
                     "code": {
                       "const": "VALIDATION_ERROR"
                     },
-                    "fieldErrors": {
-                      "type": "array",
-                      "minItems": 1,
-                      "items": {
-                        "$ref": "#/components/schemas/FieldError"
+                    "status": {
+                      "const": 400
+                    },
+                    "details": {
+                      "type": "object",
+                      "required": [
+                        "field_errors"
+                      ],
+                      "properties": {
+                        "field_errors": {
+                          "type": "array",
+                          "minItems": 1,
+                          "items": {
+                            "$ref": "#/components/schemas/FieldError"
+                          }
+                        }
                       }
                     }
                   }
@@ -458,15 +493,20 @@
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 400,
               "code": "VALIDATION_ERROR",
               "message": "Dữ liệu nhập không hợp lệ. Kiểm tra các trường được báo lỗi.",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159",
-              "fieldErrors": [
-                {
-                  "field": "repo_url",
-                  "message": "repo_url không được để trống"
-                }
-              ]
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {
+                "field_errors": [
+                  {
+                    "field": "repo_url",
+                    "message": "repo_url không được để trống"
+                  }
+                ]
+              }
             }
           }
         }
@@ -487,15 +527,22 @@
                   "properties": {
                     "code": {
                       "const": "SESSION_EXPIRED"
+                    },
+                    "status": {
+                      "const": 401
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 401,
               "code": "SESSION_EXPIRED",
               "message": "Phiên đăng nhập đã hết hạn",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -516,15 +563,22 @@
                   "properties": {
                     "code": {
                       "const": "FORBIDDEN"
+                    },
+                    "status": {
+                      "const": 403
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 403,
               "code": "FORBIDDEN",
               "message": "Bạn không có quyền sử dụng chức năng này",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -545,15 +599,22 @@
                   "properties": {
                     "code": {
                       "const": "NOT_FOUND"
+                    },
+                    "status": {
+                      "const": 404
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 404,
               "code": "NOT_FOUND",
               "message": "Không tìm thấy nội dung yêu cầu",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -570,27 +631,107 @@
                 },
                 {
                   "type": "object",
-                  "required": [
-                    "projectId"
-                  ],
                   "properties": {
                     "code": {
                       "const": "ALREADY_ANALYZING"
                     },
-                    "projectId": {
-                      "type": "integer",
-                      "format": "int64",
-                      "minimum": 1
+                    "status": {
+                      "const": 409
+                    },
+                    "details": {
+                      "type": "object",
+                      "required": [
+                        "project_id",
+                        "job_id",
+                        "progress"
+                      ],
+                      "properties": {
+                        "project_id": {
+                          "type": "integer",
+                          "format": "int64",
+                          "minimum": 1
+                        },
+                        "job_id": {
+                          "type": "string",
+                          "minLength": 1,
+                          "description": "ID theo dõi job do backend cấp."
+                        },
+                        "progress": {
+                          "type": "object",
+                          "required": [
+                            "status",
+                            "stage",
+                            "progress_percent",
+                            "message",
+                            "elapsed_seconds",
+                            "updated_at"
+                          ],
+                          "properties": {
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "queued",
+                                "processing"
+                              ]
+                            },
+                            "stage": {
+                              "type": "string",
+                              "enum": [
+                                "queued",
+                                "group21_analysis",
+                                "source_sync",
+                                "ingestion",
+                                "indexing",
+                                "completed",
+                                "failed"
+                              ]
+                            },
+                            "progress_percent": {
+                              "type": "integer",
+                              "minimum": 0,
+                              "maximum": 99
+                            },
+                            "message": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            },
+                            "elapsed_seconds": {
+                              "type": "integer",
+                              "minimum": 0
+                            },
+                            "updated_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          }
+                        }
+                      }
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 409,
               "code": "ALREADY_ANALYZING",
-              "message": "Dự án này đang được phân tích",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159",
-              "projectId": 42
+              "message": "Dự án đang được phân tích, vui lòng theo dõi tiến trình hiện tại.",
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {
+                "project_id": 42,
+                "job_id": "job-001",
+                "progress": {
+                  "status": "processing",
+                  "stage": "indexing",
+                  "progress_percent": 96,
+                  "message": "Đã xử lý 40/120 chunk",
+                  "elapsed_seconds": 42,
+                  "updated_at": "2026-12-31T01:54:58Z"
+                }
+              }
             }
           }
         }
@@ -616,15 +757,24 @@
                   "properties": {
                     "code": {
                       "const": "RATE_LIMITED"
+                    },
+                    "status": {
+                      "const": 429
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 429,
               "code": "RATE_LIMITED",
               "message": "Thử lại sau thời gian chờ được cung cấp",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {
+                "retry_after_seconds": 30
+              }
             }
           }
         }
@@ -650,15 +800,24 @@
                   "properties": {
                     "code": {
                       "const": "GROUP21_UNAVAILABLE"
+                    },
+                    "status": {
+                      "const": 503
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 503,
               "code": "GROUP21_UNAVAILABLE",
               "message": "Dịch vụ phân tích tạm thời không khả dụng",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {
+                "retry_after_seconds": 30
+              }
             }
           }
         }
@@ -679,15 +838,22 @@
                   "properties": {
                     "code": {
                       "const": "GROUP21_TIMEOUT"
+                    },
+                    "status": {
+                      "const": 504
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 504,
               "code": "GROUP21_TIMEOUT",
               "message": "Dịch vụ phân tích phản hồi quá lâu. Vui lòng thử lại.",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -708,15 +874,22 @@
                   "properties": {
                     "code": {
                       "const": "GROUP21_JOB_FAILED"
+                    },
+                    "status": {
+                      "const": 502
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 502,
               "code": "GROUP21_JOB_FAILED",
               "message": "Phân tích thất bại",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -737,15 +910,22 @@
                   "properties": {
                     "code": {
                       "const": "LLM_UNAVAILABLE"
+                    },
+                    "status": {
+                      "const": 503
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 503,
               "code": "LLM_UNAVAILABLE",
               "message": "Không kết nối được dịch vụ AI",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -766,15 +946,22 @@
                   "properties": {
                     "code": {
                       "const": "LLM_TIMEOUT"
+                    },
+                    "status": {
+                      "const": 504
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 504,
               "code": "LLM_TIMEOUT",
               "message": "AI phản hồi quá lâu",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -795,15 +982,22 @@
                   "properties": {
                     "code": {
                       "const": "LLM_BAD_OUTPUT"
+                    },
+                    "status": {
+                      "const": 502
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 502,
               "code": "LLM_BAD_OUTPUT",
               "message": "AI trả về kết quả không hợp lệ, hãy thử lại",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -824,15 +1018,22 @@
                   "properties": {
                     "code": {
                       "const": "VECTOR_DB_UNAVAILABLE"
+                    },
+                    "status": {
+                      "const": 503
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 503,
               "code": "VECTOR_DB_UNAVAILABLE",
               "message": "Hệ thống tìm kiếm tạm thời lỗi",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -853,15 +1054,22 @@
                   "properties": {
                     "code": {
                       "const": "GITHUB_UNAVAILABLE"
+                    },
+                    "status": {
+                      "const": 502
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 502,
               "code": "GITHUB_UNAVAILABLE",
               "message": "Không truy cập được GitHub, kiểm tra repo có công khai",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
@@ -882,15 +1090,22 @@
                   "properties": {
                     "code": {
                       "const": "INTERNAL_ERROR"
+                    },
+                    "status": {
+                      "const": 500
                     }
                   }
                 }
               ]
             },
             "example": {
+              "timestamp": "2026-12-31T01:55:00Z",
+              "status": 500,
               "code": "INTERNAL_ERROR",
-              "message": "Đã xảy ra lỗi. Dùng requestId để tra cứu.",
-              "requestId": "b4ca6ccb-efcb-4307-9fe8-746761578159"
+              "message": "Đã xảy ra lỗi. Dùng request_id để tra cứu.",
+              "request_id": "b4ca6ccb-efcb-4307-9fe8-746761578159",
+              "path": "/api/projects/analyze",
+              "details": {}
             }
           }
         }
