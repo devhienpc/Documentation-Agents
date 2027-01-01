@@ -2,7 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { consumeRedirectPath } from '../utils/authStorage';
+import { consumeRedirectPath, consumeSessionExpiredNotice } from '../utils/authStorage';
 
 function resolveRedirectTarget(
   stateFrom: string | undefined,
@@ -36,6 +36,7 @@ export default function LoginPage() {
   const locationState = location.state as {
     from?: string;
     registeredMessage?: string;
+    sessionExpiredMessage?: string;
     prefillIdentifier?: string;
   } | null;
 
@@ -46,6 +47,19 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [sessionExpiredMessage, setSessionExpiredMessage] = useState<string | null>(() => {
+    const fromStorage = consumeSessionExpiredNotice();
+    if (locationState?.sessionExpiredMessage) {
+      return locationState.sessionExpiredMessage;
+    }
+    if (fromStorage) {
+      return fromStorage;
+    }
+    const reason = new URLSearchParams(location.search).get('reason');
+    return reason === 'session_expired'
+      ? 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.'
+      : null;
+  });
   const [successMessage, setSuccessMessage] = useState<string | null>(
     locationState?.registeredMessage ?? null
   );
@@ -61,6 +75,7 @@ export default function LoginPage() {
     event.preventDefault();
     setErrorMessage(null);
     setSuccessMessage(null);
+    setSessionExpiredMessage(null);
     setIsSubmitting(true);
 
     try {
@@ -173,6 +188,12 @@ export default function LoginPage() {
               </button>
             </div>
           </div>
+
+          {sessionExpiredMessage && (
+            <div className="login-warning" role="status">
+              {sessionExpiredMessage}
+            </div>
+          )}
 
           {successMessage && (
             <div className="login-success" role="status">

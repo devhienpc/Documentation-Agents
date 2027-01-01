@@ -16,6 +16,7 @@ export interface AuthSession {
 const TOKEN_KEY = 'docs_portal_auth_token';
 const USER_KEY = 'docs_portal_auth_user';
 const REDIRECT_KEY = 'docs_portal_redirect_after_login';
+const SESSION_EXPIRED_KEY = 'docs_portal_session_expired_notice';
 
 export const UNAUTHORIZED_EVENT = 'docs-portal:unauthorized';
 export const FORBIDDEN_EVENT = 'docs-portal:forbidden';
@@ -124,14 +125,59 @@ export function consumeRedirectPath(fallback = '/library'): string {
   return fallback;
 }
 
-export function notifyUnauthorized(currentPath?: string): void {
+export function saveSessionExpiredNotice(message: string): void {
+  if (typeof window === 'undefined' || !message) {
+    return;
+  }
+  try {
+    window.sessionStorage.setItem(SESSION_EXPIRED_KEY, message);
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn storage
+  }
+}
+
+export function hasSessionExpiredNotice(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  try {
+    return Boolean(window.sessionStorage.getItem(SESSION_EXPIRED_KEY));
+  } catch {
+    return false;
+  }
+}
+
+export function consumeSessionExpiredNotice(): string | null {
+  if (typeof window === 'undefined') {
+    return null;
+  }
+  try {
+    const saved = window.sessionStorage.getItem(SESSION_EXPIRED_KEY);
+    if (saved) {
+      window.sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+      return saved;
+    }
+  } catch {
+    // Bỏ qua nếu trình duyệt chặn storage
+  }
+  return null;
+}
+
+export function notifyUnauthorized(currentPath?: string, reasonMessage?: string): void {
   clearAuthSession();
   if (typeof window === 'undefined') {
     return;
   }
   const path = currentPath ?? `${window.location.pathname}${window.location.search}`;
   saveRedirectPath(path);
-  window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT));
+  const message =
+    reasonMessage || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.';
+  saveSessionExpiredNotice(message);
+  window.dispatchEvent(
+    new CustomEvent(UNAUTHORIZED_EVENT, {
+      detail: { path, message },
+    })
+  );
 }
 
 export function notifyForbidden(message: string, path?: string): void {

@@ -21,6 +21,15 @@ export interface ChatMessageItem {
   timestamp?: string;
 }
 
+export interface ChatErrorInfo {
+  message: string;
+  sourceLabel?: string;
+  sourceType?: 'user_network' | 'system' | 'auth';
+  code?: string;
+  requestId?: string;
+  retryAfterSeconds?: number;
+}
+
 export interface ChatBoxProps {
   /** ID dự án đang hỏi đáp */
   projectId: string;
@@ -42,8 +51,8 @@ export interface ChatBoxProps {
   onBack?: () => void;
   /** Trạng thái đang chờ phản hồi */
   isLoading?: boolean;
-  /** Thông báo lỗi thân thiện nếu gọi API thất bại */
-  error?: string | null;
+  /** Thông báo lỗi thân thiện (chuỗi hoặc object phân biệt nguồn lỗi) nếu gọi API thất bại */
+  error?: string | ChatErrorInfo | null;
   /** Callback đóng thông báo lỗi */
   onDismissError?: () => void;
   /** Callback gửi lại câu hỏi bị lỗi gần nhất */
@@ -196,6 +205,7 @@ export default function ChatBox({
   const setDraft = onDraftChange ?? setLocalDraft;
   const [selectedPrompt, setSelectedPrompt] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState<number>(0);
+  const [retryCountdown, setRetryCountdown] = useState<number | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const prevStateRef = useRef<{ projectId: string; count: number; isLoading: boolean }>({
@@ -203,6 +213,26 @@ export default function ChatBox({
     count: messages.length,
     isLoading,
   });
+
+  const normalizedError: ChatErrorInfo | null = useMemo(() => {
+    if (!error) {
+      return null;
+    }
+    return typeof error === 'string' ? { message: error } : error;
+  }, [error]);
+
+  useEffect(() => {
+    const wait = normalizedError?.retryAfterSeconds;
+    if (typeof wait !== 'number' || wait <= 0) {
+      setRetryCountdown(null);
+      return;
+    }
+    setRetryCountdown(wait);
+    const timer = window.setInterval(() => {
+      setRetryCountdown((prev) => (prev !== null && prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [normalizedError]);
 
   useEffect(() => {
     if (!isLoading) {
@@ -502,9 +532,41 @@ export default function ChatBox({
         <div ref={messagesEndRef} />
       </div>
 
-      {error && (
-        <div className="chat-error-banner" role="alert">
-          <div className="chat-error-banner__text">{error}</div>
+      {normalizedError && (
+        <div
+          className={`chat-error-banner${
+            normalizedError.sourceType === 'user_network'
+              ? ' chat-error-banner--network'
+              : ' chat-error-banner--system'
+          }`}
+          role="alert"
+        >
+          <div className="chat-error-banner__body">
+            {normalizedError.sourceLabel && (
+              <span
+                className={`chat-error-banner__source chat-error-banner__source--${
+                  normalizedError.sourceType ?? 'system'
+                }`}
+              >
+                {normalizedError.sourceLabel}
+              </span>
+            )}
+            <div className="chat-error-banner__text">
+              {normalizedError.message}
+              {normalizedError.requestId &&
+                !normalizedError.message.includes(normalizedError.requestId) && (
+                  <span className="chat-error-banner__reqid">
+                    {' '}
+                    (Mã tra cứu: <code>{normalizedError.requestId}</code>)
+                  </span>
+                )}
+            </div>
+            {retryCountdown !== null && retryCountdown > 0 && (
+              <div className="chat-error-banner__countdown">
+                Gợi ý chờ {retryCountdown}s trước khi gửi lại...
+              </div>
+            )}
+          </div>
           <div className="chat-error-banner__actions">
             {onRetryLast && (
               <button
@@ -513,7 +575,7 @@ export default function ChatBox({
                 onClick={onRetryLast}
                 disabled={isLoading}
               >
-                Thử lại
+                Gửi lại
               </button>
             )}
             {onDismissError && (

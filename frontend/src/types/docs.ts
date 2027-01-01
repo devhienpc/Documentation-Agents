@@ -54,10 +54,13 @@ export interface DocumentData {
  * Tiến độ phân tích trả về từ backend (nếu có).
  */
 export interface JobProgress {
+  status?: string;
   percent?: number;
+  progress_percent?: number | null;
   stage?: string;
   message?: string;
   elapsed_seconds?: number;
+  updated_at?: string;
 }
 
 /**

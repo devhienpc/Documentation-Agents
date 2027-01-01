@@ -1,7 +1,5 @@
-import { buildAuthHeaders, FORBIDDEN_MESSAGE } from './client';
-import { notifyForbidden } from '../utils/authStorage';
+import { ApiError, apiFetchRaw } from './client';
 
-const BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 const CODE_ENDPOINT = import.meta.env.VITE_CODE_ENDPOINT || '/api/files';
 
 export interface FetchCodeParams {
@@ -243,8 +241,8 @@ function normalizePayload(
 }
 
 /**
- * Lấy nội dung mã nguồn từ endpoint backend của Phúc.
- * Nếu endpoint chưa được triển khai hoặc lỗi kết nối, tự động fallback sang dữ liệu mẫu nếu có.
+ * Lấy nội dung mã nguồn từ endpoint backend qua lớp `apiFetchRaw` dùng chung.
+ * Nếu endpoint chưa sẵn sàng hoặc lỗi kết nối (trừ 401/403/aborted), tự động fallback sang dữ liệu mẫu nếu có.
  */
 export async function fetchCodeSnippet({
   filePath,
@@ -262,37 +260,28 @@ export async function fetchCodeSnippet({
     projectId: projectId || '1',
   });
 
-  const url = `${BASE_URL}${CODE_ENDPOINT}?${params.toString()}`;
-
   try {
-    const response = await fetch(url, {
+    const response = await apiFetchRaw(`${CODE_ENDPOINT}?${params.toString()}`, {
+      requestType: 'default',
+      skipJsonContentType: true,
       signal,
-      headers: buildAuthHeaders(undefined, false),
     });
-    if (!response.ok) {
-      if (response.status === 403) {
-        notifyForbidden(FORBIDDEN_MESSAGE, CODE_ENDPOINT);
-        throw new Error(FORBIDDEN_MESSAGE);
-      }
-      throw new Error(`HTTP ${response.status} ${response.statusText}`.trim());
-    }
 
-    const contentType = response.headers.get('content-type') || '';
+    const contentType = response.headers?.get?.('content-type') || '';
     const raw = contentType.includes('application/json')
       ? await response.json()
       : await response.text();
 
     return normalizePayload(raw, filePath, normalizedStart, normalizedEnd);
   } catch (error) {
+    if (error instanceof ApiError && (error.kind === 'aborted' || error.kind === 'forbidden' || error.kind === 'auth')) {
+      throw error;
+    }
     if (error instanceof DOMException && error.name === 'AbortError') {
       throw error;
     }
 
     const message = error instanceof Error ? error.message : 'Không thể tải mã nguồn';
-    if (message === FORBIDDEN_MESSAGE) {
-      throw error;
-    }
-
     const mockCode = MOCK_SOURCE_FILES[filePath];
     if (mockCode !== undefined) {
       return {
@@ -306,6 +295,9 @@ export async function fetchCodeSnippet({
       };
     }
 
+    if (error instanceof ApiError) {
+      throw error;
+    }
     throw new Error(`Không lấy được mã nguồn "${filePath}" từ backend (${message}).`);
   }
 }

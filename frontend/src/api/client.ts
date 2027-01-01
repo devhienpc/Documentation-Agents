@@ -7,6 +7,7 @@ import {
   type AuthSession,
   type UserRole,
 } from '../utils/authStorage';
+import { reportApiReachable, reportNetworkFailure } from '../utils/networkStatus';
 
 const ENV_API_URL: string | undefined = import.meta.env.VITE_API_URL;
 const ENV_MOCK_AUTH: string | undefined = import.meta.env.VITE_MOCK_AUTH;
@@ -22,10 +23,63 @@ export const BASE_URL = ENV_API_URL || 'http://localhost:8080';
 
 export const FORBIDDEN_MESSAGE = 'Bạn không có quyền sử dụng chức năng này';
 
+/**
+ * Loại lời gọi API dùng để cấu hình thời gian chờ (timeout) mặc định.
+ * - `default`: 15 giây (Kho, lấy trạng thái tiến trình, cảnh báo, quản trị, mã nguồn...)
+ * - `chat`: 75 giây (Chat / AI cần thời gian gọi công cụ & sinh câu trả lời)
+ * - `analysis`: 120 giây (Khởi chạy phân tích repository)
+ */
+export type RequestType = 'default' | 'chat' | 'analysis';
+
+export const REQUEST_TIMEOUT_MS: Record<RequestType, number> = {
+  default: 15_000,
+  chat: 75_000,
+  analysis: 120_000,
+};
+
+/**
+ * Bảng mã lỗi chuẩn dùng chung giữa Backend (Vy) và Frontend (Nhi, Hoa).
+ */
+export const KNOWN_ERROR_CODES = new Set([
+  'SESSION_EXPIRED',
+  'FORBIDDEN',
+  'ALREADY_ANALYZING',
+  'AI_OVERLOADED',
+  'AI_INVALID_RESPONSE',
+  'NETWORK_OFFLINE',
+  'REQUEST_TIMEOUT',
+  'SERVICE_UNAVAILABLE',
+  'GATEWAY_TIMEOUT',
+  'VALIDATION_ERROR',
+  'BAD_REQUEST',
+  'NOT_FOUND',
+  'ANALYSIS_JOB_FAILED',
+  'JOB_FAILED',
+  'INTERNAL_ERROR',
+]);
+
+export type KnownErrorCode =
+  | 'SESSION_EXPIRED'
+  | 'FORBIDDEN'
+  | 'ALREADY_ANALYZING'
+  | 'AI_OVERLOADED'
+  | 'AI_INVALID_RESPONSE'
+  | 'NETWORK_OFFLINE'
+  | 'REQUEST_TIMEOUT'
+  | 'SERVICE_UNAVAILABLE'
+  | 'GATEWAY_TIMEOUT'
+  | 'VALIDATION_ERROR'
+  | 'BAD_REQUEST'
+  | 'NOT_FOUND'
+  | 'ANALYSIS_JOB_FAILED'
+  | 'JOB_FAILED'
+  | 'INTERNAL_ERROR';
+
 export type ApiErrorKind =
   | 'network'
   | 'auth'
   | 'forbidden'
+  | 'conflict'
   | 'not_found'
   | 'rate_limit'
   | 'http'
@@ -33,29 +87,152 @@ export type ApiErrorKind =
   | 'job_failed'
   | 'aborted';
 
+/** Nguồn gốc lỗi giúp giao diện phân biệt rõ lỗi mạng phía người dùng hay lỗi hệ thống. */
+export type ErrorSource = 'user_network' | 'timeout' | 'system' | 'auth' | 'aborted';
+
+export interface BackendErrorProgress {
+  status?: string;
+  stage?: string;
+  progress_percent?: number | null;
+  message?: string;
+  elapsed_seconds?: number;
+  updated_at?: string;
+}
+
+export interface BackendErrorDetails {
+  project_id?: number;
+  job_id?: string;
+  retry_after_seconds?: number;
+  progress?: BackendErrorProgress;
+  [key: string]: unknown;
+}
+
+export interface BackendErrorBody {
+  timestamp?: unknown;
+  status?: unknown;
+  code?: unknown;
+  message?: unknown;
+  error?: unknown;
+  requestId?: unknown;
+  request_id?: unknown;
+  path?: unknown;
+  retryAfter?: unknown;
+  retry_after?: unknown;
+  retry_after_seconds?: unknown;
+  details?: unknown;
+}
+
+export interface ParsedBackendError {
+  timestamp?: string;
+  path?: string;
+  code?: string;
+  message: string;
+  requestId?: string;
+  retryAfter?: number;
+  details?: BackendErrorDetails;
+  isKnownCode: boolean;
+}
+
+export interface ApiErrorMetadata {
+  code?: string;
+  requestId?: string;
+  retryAfter?: number;
+  details?: BackendErrorDetails;
+  timestamp?: string;
+  path?: string;
+  source?: ErrorSource;
+  isKnownCode?: boolean;
+}
+
 /**
- * Lỗi gọi API kèm loại lỗi để giao diện hiển thị thông báo dễ hiểu.
+ * Lớp lỗi API dùng chung cho toàn Frontend (Nhi, Hoa và mọi module API).
+ * Chuẩn hóa cả lỗi không có phản hồi (mất mạng / timeout) lẫn lỗi HTTP có JSON từ Backend.
  */
 export class ApiError extends Error {
   readonly kind: ApiErrorKind;
+  readonly code: string;
   readonly status?: number;
+  readonly requestId?: string;
+  readonly retryAfter?: number;
+  /** Alias giữ tương thích ngược với code cũ. */
   readonly retryAfterSeconds?: number;
+  readonly details?: BackendErrorDetails;
+  readonly timestamp?: string;
+  readonly path?: string;
+  readonly source: ErrorSource;
+  readonly isKnownCode: boolean;
 
   constructor(
     kind: ApiErrorKind,
     message: string,
     status?: number,
-    retryAfterSeconds?: number
+    retryAfterSeconds?: number,
+    metadata: ApiErrorMetadata = {}
   ) {
     super(message);
     this.name = 'ApiError';
     this.kind = kind;
     this.status = status;
-    this.retryAfterSeconds = retryAfterSeconds;
+    this.retryAfter = metadata.retryAfter ?? retryAfterSeconds;
+    this.retryAfterSeconds = this.retryAfter;
+    this.requestId = metadata.requestId;
+    this.details = metadata.details;
+    this.timestamp = metadata.timestamp;
+    this.path = metadata.path;
+    this.isKnownCode = metadata.isKnownCode ?? true;
+    this.code = metadata.code ?? inferDefaultCode(kind, status);
+    this.source = metadata.source ?? inferDefaultSource(kind);
   }
 }
 
-export function parseRetryAfterSeconds(headerValue: string | null | undefined, fallback = 30): number {
+function inferDefaultCode(kind: ApiErrorKind, status?: number): string {
+  switch (kind) {
+    case 'network':
+      return 'NETWORK_OFFLINE';
+    case 'timeout':
+      return status === 504 ? 'GATEWAY_TIMEOUT' : 'REQUEST_TIMEOUT';
+    case 'auth':
+      return 'SESSION_EXPIRED';
+    case 'forbidden':
+      return 'FORBIDDEN';
+    case 'conflict':
+      return 'ALREADY_ANALYZING';
+    case 'rate_limit':
+      return status === 503 ? 'SERVICE_UNAVAILABLE' : 'AI_OVERLOADED';
+    case 'not_found':
+      return 'NOT_FOUND';
+    case 'job_failed':
+      return 'ANALYSIS_JOB_FAILED';
+    case 'aborted':
+      return 'ABORTED';
+    default:
+      return status ? `HTTP_${status}` : 'INTERNAL_ERROR';
+  }
+}
+
+function inferDefaultSource(kind: ApiErrorKind): ErrorSource {
+  switch (kind) {
+    case 'network':
+      return 'user_network';
+    case 'timeout':
+      return 'timeout';
+    case 'auth':
+    case 'forbidden':
+      return 'auth';
+    case 'aborted':
+      return 'aborted';
+    default:
+      return 'system';
+  }
+}
+
+export function parseRetryAfterSeconds(
+  headerValue: string | number | null | undefined,
+  fallback?: number
+): number | undefined {
+  if (typeof headerValue === 'number') {
+    return Number.isFinite(headerValue) && headerValue > 0 ? Math.ceil(headerValue) : fallback;
+  }
   if (!headerValue) {
     return fallback;
   }
@@ -75,6 +252,79 @@ export function parseRetryAfterSeconds(headerValue: string | null | undefined, f
   return fallback;
 }
 
+function readHeader(response: Response, headerName: string): string | null {
+  try {
+    return response.headers?.get?.(headerName) ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function readString(val: unknown): string | undefined {
+  return typeof val === 'string' && val.trim() ? val.trim() : undefined;
+}
+
+function readPositiveNumber(val: unknown): number | undefined {
+  if (typeof val === 'number' && Number.isFinite(val) && val > 0) {
+    return Math.ceil(val);
+  }
+  if (typeof val === 'string' && /^\d+$/.test(val.trim())) {
+    const n = Number.parseInt(val.trim(), 10);
+    return n > 0 ? n : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Đọc định dạng lỗi chung `{ timestamp, status, code, message, request_id, path, details }`
+ * (hỗ trợ cả `requestId` / `retryAfter` lẫn `details.retry_after_seconds`)
+ * kết hợp HTTP Header `X-Request-Id` và `Retry-After`.
+ */
+export async function parseBackendError(response: Response): Promise<ParsedBackendError> {
+  const headerRequestId = readHeader(response, 'X-Request-Id') ?? undefined;
+  const headerRetryAfter = parseRetryAfterSeconds(readHeader(response, 'Retry-After'));
+
+  let rawBody: BackendErrorBody | null = null;
+  try {
+    rawBody = (await response.json()) as BackendErrorBody;
+  } catch {
+    rawBody = null;
+  }
+
+  const rawCode = readString(rawBody?.code)?.toUpperCase();
+  const isKnownCode = !rawCode || KNOWN_ERROR_CODES.has(rawCode);
+  const requestId =
+    readString(rawBody?.request_id) ?? readString(rawBody?.requestId) ?? headerRequestId;
+  const detailsObj =
+    rawBody?.details && typeof rawBody.details === 'object' && !Array.isArray(rawBody.details)
+      ? (rawBody.details as BackendErrorDetails)
+      : undefined;
+  const retryAfter =
+    readPositiveNumber(rawBody?.retryAfter) ??
+    readPositiveNumber(rawBody?.retry_after) ??
+    readPositiveNumber(rawBody?.retry_after_seconds) ??
+    readPositiveNumber(detailsObj?.retry_after_seconds) ??
+    readPositiveNumber(detailsObj?.retryAfter) ??
+    headerRetryAfter;
+  const rawMessage = readString(rawBody?.message) ?? readString(rawBody?.error) ?? '';
+
+  return {
+    timestamp: readString(rawBody?.timestamp),
+    path: readString(rawBody?.path),
+    code: rawCode,
+    message: rawMessage,
+    requestId,
+    retryAfter,
+    details: detailsObj,
+    isKnownCode,
+  };
+}
+
+export async function extractServerErrorMessage(response: Response): Promise<string> {
+  const parsed = await parseBackendError(response);
+  return parsed.message;
+}
+
 export function buildAuthHeaders(extraHeaders?: HeadersInit, includeJsonContentType = true): Headers {
   const headers = new Headers(extraHeaders);
   if (includeJsonContentType && !headers.has('Content-Type')) {
@@ -87,24 +337,25 @@ export function buildAuthHeaders(extraHeaders?: HeadersInit, includeJsonContentT
   return headers;
 }
 
-export async function extractServerErrorMessage(response: Response): Promise<string> {
-  try {
-    const errJson = (await response.json()) as { message?: unknown; error?: unknown };
-    if (typeof errJson?.message === 'string' && errJson.message.trim()) {
-      return errJson.message.trim();
-    }
-    if (typeof errJson?.error === 'string' && errJson.error.trim()) {
-      return errJson.error.trim();
-    }
-  } catch {
-    // Bỏ qua nếu body lỗi không phải JSON
-  }
-  return '';
+/**
+ * Tùy chọn cho `apiFetch` và `apiFetchRaw`.
+ * Hoa có thể truyền `requestType` hoặc `timeoutMs`, và nhận lại `ApiError` chuẩn hóa mà không cần tự bắt lỗi riêng.
+ */
+export interface ApiFetchOptions extends RequestInit {
+  /** Nhóm lời gọi để chọn thời gian chờ phù hợp (`default`: 15s, `chat`: 75s, `analysis`: 120s). */
+  requestType?: RequestType;
+  /** Ghi đè thời gian chờ (ms) nếu cần. */
+  timeoutMs?: number;
+  /** Không gắn header `Content-Type: application/json` (ví dụ khi gọi API text/file). */
+  skipJsonContentType?: boolean;
+  /** Không phát sự kiện banner 403 toàn cục khi màn hình gọi API đã tự hiển thị lỗi cục bộ. */
+  suppressForbiddenBanner?: boolean;
 }
 
-export interface ApiFetchOptions extends RequestInit {
-  /** Không phát sự kiện banner 403 toàn cục khi màn hình gọi API đã tự hiển thị lỗi cục bộ */
-  suppressForbiddenBanner?: boolean;
+function buildUnknownErrorMessage(requestId?: string): string {
+  return requestId
+    ? `Đã xảy ra lỗi không xác định từ hệ thống (Mã tra cứu: ${requestId}). Vui lòng thử lại hoặc báo quản trị viên.`
+    : 'Đã xảy ra lỗi không xác định từ hệ thống. Vui lòng thử lại sau.';
 }
 
 export function handleHttpFailure(
@@ -113,123 +364,356 @@ export function handleHttpFailure(
   path: string,
   serverMsg: string,
   retryAfterHeader?: string | null,
-  suppressForbiddenBanner = false
+  suppressForbiddenBanner = false,
+  parsed?: ParsedBackendError
 ): never {
-  if (status === 401) {
+  const code = parsed?.code;
+  const requestId = parsed?.requestId;
+  const retryAfter = parsed?.retryAfter ?? parseRetryAfterSeconds(retryAfterHeader);
+  const details = parsed?.details;
+  const timestamp = parsed?.timestamp;
+  const errPath = parsed?.path ?? path;
+
+  if (status === 401 || code === 'SESSION_EXPIRED') {
     if (path.includes('/auth/login')) {
       throw new ApiError(
         'auth',
-        'Email, tên đăng nhập hoặc mật khẩu không chính xác.',
-        401
+        serverMsg || 'Email, tên đăng nhập hoặc mật khẩu không chính xác.',
+        401,
+        undefined,
+        { code: code || 'INVALID_CREDENTIALS', requestId, details, timestamp, path: errPath, source: 'auth' }
       );
     }
     if (path.includes('/auth/register')) {
-      throw new ApiError(
-        'auth',
-        serverMsg || 'Không thể đăng ký tài khoản.',
-        401
-      );
+      throw new ApiError('auth', serverMsg || 'Không thể đăng ký tài khoản.', 401, undefined, {
+        code: code || 'REGISTER_UNAUTHORIZED',
+        requestId,
+        details,
+        timestamp,
+        path: errPath,
+        source: 'auth',
+      });
     }
-    notifyUnauthorized();
-    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-      const currentPath = `${window.location.pathname}${window.location.search}`;
-      const target =
-        currentPath && !currentPath.startsWith('/login')
-          ? `/login?redirect=${encodeURIComponent(currentPath)}`
-          : '/login';
-      window.location.assign(target);
-    }
-    throw new ApiError(
-      'auth',
-      serverMsg || 'Phiên đăng nhập đã hết hạn hoặc không hợp lệ.',
-      401
-    );
+    const expiredMessage =
+      serverMsg || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.';
+    notifyUnauthorized(undefined, expiredMessage);
+    throw new ApiError('auth', expiredMessage, 401, undefined, {
+      code: 'SESSION_EXPIRED',
+      requestId,
+      details,
+      timestamp,
+      path: errPath,
+      source: 'auth',
+    });
   }
 
-  if (status === 403) {
+  if (status === 403 || code === 'FORBIDDEN') {
     const msg = FORBIDDEN_MESSAGE;
     if (!suppressForbiddenBanner) {
       notifyForbidden(serverMsg || msg, path);
     }
-    throw new ApiError('forbidden', msg, 403);
+    throw new ApiError('forbidden', msg, 403, undefined, {
+      code: 'FORBIDDEN',
+      requestId,
+      details,
+      timestamp,
+      path: errPath,
+      source: 'auth',
+    });
   }
 
-  if (status === 429 || status === 503) {
-    const retryAfterSeconds = parseRetryAfterSeconds(retryAfterHeader, 30);
+  if (code === 'ALREADY_ANALYZING' || (status === 409 && path.includes('analyze'))) {
     throw new ApiError(
-      'rate_limit',
-      `Dịch vụ đang bận, thử lại sau ${retryAfterSeconds} giây.`,
-      status,
-      retryAfterSeconds
+      'conflict',
+      serverMsg || 'Dự án này đang được phân tích. Đang chuyển tới trang theo dõi tiến trình.',
+      409,
+      retryAfter,
+      {
+        code: 'ALREADY_ANALYZING',
+        requestId,
+        retryAfter,
+        details,
+        timestamp,
+        path: errPath,
+        source: 'system',
+      }
     );
   }
 
-  if (status === 404) {
+  if (code === 'AI_OVERLOADED' || status === 429) {
+    const waitSeconds = retryAfter ?? 30;
+    throw new ApiError(
+      'rate_limit',
+      serverMsg || `Hệ thống AI đang quá tải, vui lòng thử lại sau ${waitSeconds} giây.`,
+      status,
+      waitSeconds,
+      {
+        code: 'AI_OVERLOADED',
+        requestId,
+        retryAfter: waitSeconds,
+        details,
+        source: 'system',
+      }
+    );
+  }
+
+  if (code === 'SERVICE_UNAVAILABLE' || status === 503) {
+    const waitSeconds = retryAfter ?? 30;
+    throw new ApiError(
+      'rate_limit',
+      serverMsg || `Dịch vụ tạm thời gián đoạn hoặc quá tải, vui lòng thử lại sau ${waitSeconds} giây.`,
+      503,
+      waitSeconds,
+      {
+        code: code || 'SERVICE_UNAVAILABLE',
+        requestId,
+        retryAfter: waitSeconds,
+        details,
+        source: 'system',
+      }
+    );
+  }
+
+  if (code === 'GATEWAY_TIMEOUT' || status === 504) {
+    throw new ApiError(
+      'timeout',
+      serverMsg || 'Máy chủ xử lý vượt quá thời gian chờ (504). Vui lòng thử lại.',
+      504,
+      undefined,
+      {
+        code: 'GATEWAY_TIMEOUT',
+        requestId,
+        details,
+        source: 'system',
+      }
+    );
+  }
+
+  if (code === 'REQUEST_TIMEOUT' || status === 408) {
+    throw new ApiError(
+      'timeout',
+      serverMsg || 'Yêu cầu vượt quá thời gian chờ. Vui lòng thử lại.',
+      status,
+      undefined,
+      {
+        code: 'REQUEST_TIMEOUT',
+        requestId,
+        details,
+        source: 'timeout',
+      }
+    );
+  }
+
+  if (code === 'AI_INVALID_RESPONSE') {
+    throw new ApiError(
+      'http',
+      serverMsg || 'AI trả về phản hồi không đúng định dạng. Vui lòng bấm Gửi lại.',
+      status,
+      undefined,
+      {
+        code: 'AI_INVALID_RESPONSE',
+        requestId,
+        details,
+        source: 'system',
+      }
+    );
+  }
+
+  if (status === 404 || code === 'NOT_FOUND') {
     const msg =
       path.includes('analyze') || path.includes('/jobs/')
         ? 'Không tìm thấy endpoint phân tích.'
         : serverMsg || `Không tìm thấy dữ liệu tại ${path} (HTTP 404).`;
-    throw new ApiError('not_found', msg, 404);
+    throw new ApiError('not_found', msg, 404, undefined, {
+      code: 'NOT_FOUND',
+      requestId,
+      details,
+      source: 'system',
+    });
   }
 
-  throw new ApiError(
-    'http',
-    serverMsg || `Máy chủ phản hồi lỗi ${status} ${statusText}`.trim(),
-    status
-  );
+  if (parsed && !parsed.isKnownCode) {
+    throw new ApiError('http', buildUnknownErrorMessage(requestId), status, undefined, {
+      code: code || `HTTP_${status}`,
+      requestId,
+      details,
+      source: 'system',
+      isKnownCode: false,
+    });
+  }
+
+  const baseMessage = serverMsg || `Máy chủ phản hồi lỗi ${status} ${statusText}`.trim();
+  const formattedMessage =
+    status >= 500 && requestId && !baseMessage.includes(requestId)
+      ? `${baseMessage} (Mã tra cứu: ${requestId})`
+      : baseMessage;
+
+  throw new ApiError('http', formattedMessage, status, retryAfter, {
+    code: code || `HTTP_${status}`,
+    requestId,
+    retryAfter,
+    details,
+    source: 'system',
+    isKnownCode: true,
+  });
 }
 
 /**
- * Hàm fetch dùng chung để gọi REST API tới backend Spring Boot.
- * Tự động gắn Bearer token và xử lý thống nhất lỗi 401/403/404.
+ * Thực thi `fetch` qua lớp dùng chung:
+ * - Tự gắn JWT Bearer token
+ * - Quản lý timeout theo `requestType` bằng `AbortController`
+ * - Phát hiện mất mạng kết hợp `online`/`offline` và kết quả gọi thực tế
+ * - Chuẩn hóa mọi lỗi thành `ApiError`
  */
-export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
-  return request<T>(BASE_URL, path, options);
-}
+async function executeRequest(path: string, options: ApiFetchOptions = {}): Promise<Response> {
+  const {
+    requestType = 'default',
+    timeoutMs,
+    skipJsonContentType = false,
+    suppressForbiddenBanner = false,
+    signal: externalSignal,
+    ...fetchOptions
+  } = options;
 
-async function request<T>(base: string, path: string, options: ApiFetchOptions): Promise<T> {
-  const { suppressForbiddenBanner = false, ...fetchOptions } = options;
-  const isPublicAuth =
-    path.includes('/auth/login') || path.includes('/auth/register');
-  const headers = buildAuthHeaders(fetchOptions.headers, true);
+  const isPublicAuth = path.includes('/auth/login') || path.includes('/auth/register');
+  const headers = buildAuthHeaders(fetchOptions.headers, !skipJsonContentType);
   if (isPublicAuth) {
     headers.delete('Authorization');
   }
 
-  let response: Response;
-  try {
-    response = await fetch(`${base}${path}`, {
-      ...fetchOptions,
-      headers,
-    });
-  } catch (err) {
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new ApiError('aborted', 'Đã hủy yêu cầu.');
+  const effectiveTimeoutMs = timeoutMs ?? REQUEST_TIMEOUT_MS[requestType];
+  const controller = new AbortController();
+  let timedOut = false;
+
+  const timeoutId =
+    effectiveTimeoutMs > 0
+      ? globalThis.setTimeout(() => {
+          timedOut = true;
+          controller.abort();
+        }, effectiveTimeoutMs)
+      : undefined;
+
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      if (timeoutId !== undefined) {
+        globalThis.clearTimeout(timeoutId);
+      }
+      throw new ApiError('aborted', 'Đã hủy yêu cầu.', undefined, undefined, {
+        code: 'ABORTED',
+        source: 'aborted',
+      });
     }
-    throw new ApiError('network', 'Không kết nối được tới máy chủ.');
+    externalSignal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
+  let response: Response;
+  try {
+    response = await fetch(`${BASE_URL}${path}`, {
+      ...fetchOptions,
+      headers,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (timedOut) {
+      throw new ApiError(
+        'timeout',
+        requestType === 'chat'
+          ? `Yêu cầu hỏi đáp vượt quá thời gian chờ (${Math.round(effectiveTimeoutMs / 1000)} giây). Vui lòng bấm Gửi lại.`
+          : `Yêu cầu vượt quá thời gian chờ (${Math.round(effectiveTimeoutMs / 1000)} giây). Vui lòng thử lại.`,
+        undefined,
+        undefined,
+        { code: 'REQUEST_TIMEOUT', source: 'timeout' }
+      );
+    }
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      throw new ApiError('aborted', 'Đã hủy yêu cầu.', undefined, undefined, {
+        code: 'ABORTED',
+        source: 'aborted',
+      });
+    }
+    reportNetworkFailure();
+    throw new ApiError(
+      'network',
+      'Mất kết nối mạng hoặc không thể kết nối tới máy chủ. Vui lòng kiểm tra đường truyền của bạn.',
+      undefined,
+      undefined,
+      { code: 'NETWORK_OFFLINE', source: 'user_network' }
+    );
+  } finally {
+    if (timeoutId !== undefined) {
+      globalThis.clearTimeout(timeoutId);
+    }
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+
+  // Bất kỳ phản hồi HTTP nào từ server đều xác nhận mạng vẫn thông
+  reportApiReachable();
+
   if (!response.ok) {
-    const serverMsg = await extractServerErrorMessage(response);
+    const parsed = await parseBackendError(response);
     handleHttpFailure(
       response.status,
       response.statusText,
       path,
-      serverMsg,
-      response.headers?.get?.('Retry-After'),
-      suppressForbiddenBanner
+      parsed.message,
+      readHeader(response, 'Retry-After'),
+      suppressForbiddenBanner,
+      parsed
     );
   }
+
+  return response;
+}
+
+/**
+ * Hàm gọi API trả JSON dùng chung cho toàn Frontend (Nhi & Hoa dùng chung).
+ * Tự động gắn token, áp dụng timeout theo `requestType`, xử lý `401/403/409/429/503/504` và offline.
+ */
+export async function apiFetch<T>(path: string, options: ApiFetchOptions = {}): Promise<T> {
+  const response = await executeRequest(path, options);
 
   if (response.status === 204) {
     return undefined as T;
   }
 
-  const text = await response.text();
-  if (!text.trim()) {
-    return undefined as T;
+  if (typeof response.text === 'function') {
+    const text = await response.text();
+    if (!text.trim()) {
+      return undefined as T;
+    }
+    try {
+      return JSON.parse(text) as T;
+    } catch {
+      const requestId = readHeader(response, 'X-Request-Id') ?? undefined;
+      if (options.requestType === 'chat' || path.includes('/chat')) {
+        throw new ApiError(
+          'http',
+          'AI trả về phản hồi không đúng định dạng JSON. Vui lòng bấm Gửi lại.',
+          response.status,
+          undefined,
+          { code: 'AI_INVALID_RESPONSE', requestId, source: 'system' }
+        );
+      }
+      throw new ApiError(
+        'http',
+        buildUnknownErrorMessage(requestId),
+        response.status,
+        undefined,
+        { code: 'INVALID_JSON', requestId, source: 'system', isKnownCode: false }
+      );
+    }
   }
-  return JSON.parse(text) as T;
+
+  return (await response.json()) as T;
+}
+
+/**
+ * Phiên bản trả nguyên `Response` (dùng cho endpoint có thể trả text/plain hoặc JSON như `/api/files`),
+ * vẫn hưởng đầy đủ cơ chế timeout, offline detection và chuẩn hóa lỗi của `apiFetch`.
+ */
+export async function apiFetchRaw(path: string, options: ApiFetchOptions = {}): Promise<Response> {
+  return executeRequest(path, options);
 }
 
 /** Phản hồi khi gửi yêu cầu phân tích (HTTP 202). */
@@ -254,24 +738,22 @@ export function analyzeViaBackend(
   branch: string,
   signal?: AbortSignal
 ): Promise<JobResponse & { project_id?: number }> {
-  return request<JobResponse & { project_id?: number }>(BASE_URL, '/api/projects/analyze', {
+  return apiFetch<JobResponse & { project_id?: number }>('/api/projects/analyze', {
     method: 'POST',
+    requestType: 'analysis',
     body: JSON.stringify({ repo_url: repoUrl, branch }),
     signal,
   });
 }
 
 /**
- * GET /api/projects/jobs/:id: hỏi trạng thái job qua Backend Spring Boot Nhóm 2.2 (nếu backend trả về trạng thái bất đồng bộ).
+ * GET /api/projects/jobs/:id: hỏi trạng thái job qua Backend Spring Boot Nhóm 2.2.
  */
 export function fetchJob(jobId: string, signal?: AbortSignal): Promise<JobResponse> {
-  return request<JobResponse>(
-    BASE_URL,
-    `/api/projects/jobs/${encodeURIComponent(jobId)}`,
-    {
-      signal,
-    }
-  );
+  return apiFetch<JobResponse>(`/api/projects/jobs/${encodeURIComponent(jobId)}`, {
+    requestType: 'default',
+    signal,
+  });
 }
 
 export interface MockSampleAccount {
@@ -431,7 +913,7 @@ export async function loginRequest(
   }
 
   try {
-    const data = await request<LoginApiResponse>(BASE_URL, '/api/auth/login', {
+    const data = await apiFetch<LoginApiResponse>('/api/auth/login', {
       method: 'POST',
       body: JSON.stringify({
         username: trimmedId,
@@ -523,7 +1005,7 @@ export async function registerRequest(
   }
 
   try {
-    await request<LoginApiResponse>(BASE_URL, '/api/auth/register', {
+    await apiFetch<LoginApiResponse>('/api/auth/register', {
       method: 'POST',
       body: JSON.stringify({
         username: trimmedUsername,
@@ -541,26 +1023,36 @@ export async function registerRequest(
 }
 
 /**
- * Chuyển lỗi bất kỳ thành thông báo tiếng Việt: chuyện gì xảy ra và bước tiếp theo.
+ * Chuyển lỗi bất kỳ thành thông báo tiếng Việt chuẩn dùng chung cho Nhi & Hoa:
+ * phân biệt rõ lỗi mạng người dùng vs lỗi hệ thống, giữ requestId và retryAfterSeconds.
  */
 export function describeError(err: unknown): {
   title: string;
   detail: string;
+  source?: ErrorSource;
+  code?: string;
+  requestId?: string;
   retryAfterSeconds?: number;
 } {
   if (err instanceof ApiError) {
+    const requestSuffix = err.requestId ? ` (Mã tra cứu: ${err.requestId})` : '';
     switch (err.kind) {
       case 'network':
         return {
-          title: 'Không kết nối được tới máy chủ phân tích',
+          title: 'Bạn đang offline hoặc mất kết nối mạng',
           detail:
-            'Tài liệu đã phân tích trước đó vẫn xem được. Kiểm tra Backend đang chạy, rồi bấm Thử lại.',
+            'Không thể kết nối tới máy chủ do lỗi mạng phía bạn. Kiểm tra kết nối internet rồi bấm Thử lại.',
+          source: 'user_network',
+          code: err.code,
         };
       case 'rate_limit': {
         const seconds = err.retryAfterSeconds ?? 30;
         return {
-          title: 'Dịch vụ đang bận',
-          detail: `Dịch vụ đang bận, thử lại sau ${seconds} giây.`,
+          title: 'Dịch vụ đang quá tải hoặc tạm gián đoạn',
+          detail: `Hệ thống đang bận, vui lòng thử lại sau ${seconds} giây.${requestSuffix}`,
+          source: 'system',
+          code: err.code,
+          requestId: err.requestId,
           retryAfterSeconds: seconds,
         };
       }
@@ -568,35 +1060,70 @@ export function describeError(err: unknown): {
         return {
           title: 'Từ chối quyền truy cập (HTTP 403)',
           detail: err.message || FORBIDDEN_MESSAGE,
+          source: 'auth',
+          code: err.code,
+          requestId: err.requestId,
         };
       case 'auth':
         return {
-          title: 'Yêu cầu xác thực không hợp lệ',
+          title: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn',
           detail: err.message || 'Vui lòng đăng nhập lại.',
+          source: 'auth',
+          code: err.code,
+          requestId: err.requestId,
+        };
+      case 'conflict':
+        return {
+          title: 'Dự án đang được phân tích',
+          detail: err.message,
+          source: 'system',
+          code: err.code,
+          requestId: err.requestId,
         };
       case 'not_found':
         return {
-          title: 'Không tìm thấy endpoint phân tích',
-          detail: 'Kiểm tra VITE_API_URL trỏ tới Backend (mặc định http://localhost:8080).',
+          title: 'Không tìm thấy endpoint hoặc dữ liệu',
+          detail: err.message || 'Kiểm tra VITE_API_URL trỏ tới Backend (mặc định http://localhost:8080).',
+          source: 'system',
+          code: err.code,
+          requestId: err.requestId,
         };
       case 'timeout':
         return {
-          title: 'Phân tích mất quá nhiều thời gian',
-          detail: 'Job vẫn có thể đang chạy ở máy chủ. Bấm Thử lại để gửi yêu cầu mới.',
+          title: err.code === 'GATEWAY_TIMEOUT' ? 'Máy chủ xử lý quá hạn (504)' : 'Yêu cầu vượt quá thời gian chờ',
+          detail: `${err.message}${requestSuffix}`,
+          source: err.source,
+          code: err.code,
+          requestId: err.requestId,
         };
       case 'job_failed':
         return {
           title: 'Phân tích repository thất bại',
-          detail: err.message || 'Kiểm tra link có công khai không, rồi bấm Thử lại.',
+          detail: `${err.message || 'Kiểm tra link có công khai không, rồi bấm Thử lại.'}${requestSuffix}`,
+          source: 'system',
+          code: err.code,
+          requestId: err.requestId,
         };
       case 'aborted':
-        return { title: 'Đã hủy phân tích', detail: 'Bấm Phân tích để bắt đầu lại.' };
+        return {
+          title: 'Đã hủy thao tác',
+          detail: 'Bấm Thử lại nếu bạn muốn thực hiện lại.',
+          source: 'aborted',
+          code: err.code,
+        };
       default:
-        return { title: 'Máy chủ phân tích trả về lỗi', detail: `${err.message}. Bấm Thử lại.` };
+        return {
+          title: 'Máy chủ trả về lỗi',
+          detail: err.isKnownCode ? `${err.message}${requestSuffix}` : buildUnknownErrorMessage(err.requestId),
+          source: 'system',
+          code: err.code,
+          requestId: err.requestId,
+        };
     }
   }
   return {
-    title: 'Phân tích chưa hoàn tất',
-    detail: 'Bấm Thử lại. Nếu lỗi lặp lại, báo cho người phụ trách backend.',
+    title: 'Thao tác chưa hoàn tất',
+    detail: 'Đã xảy ra lỗi ngoài ý muốn. Vui lòng thử lại.',
+    source: 'system',
   };
 }
