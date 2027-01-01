@@ -143,4 +143,22 @@ describe('sendChatMessage', () => {
       status: 403,
     });
   });
+
+  it('throws AI_INVALID_RESPONSE when chat returns malformed payload', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: { get: () => null },
+        text: async () => 'not-valid-json{',
+      })
+    );
+
+    await expect(sendChatMessage({ projectId: '1', question: 'Test' })).rejects.toMatchObject({
+      kind: 'http',
+      code: 'AI_INVALID_RESPONSE',
+      source: 'system',
+    });
+  });
 });

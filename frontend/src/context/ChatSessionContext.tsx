@@ -14,12 +14,13 @@ import {
   sendChatMessage,
   type ProjectSummary,
 } from '../api/chatApi';
-import { ApiError } from '../api/client';
-import type { ChatMessageItem } from '../components/ChatBox';
+import { ApiError, FORBIDDEN_MESSAGE } from '../api/client';
+import type { ChatErrorInfo, ChatMessageItem } from '../components/ChatBox';
 import { useOptionalAnalyzeContext } from './AnalyzeContext';
 import { useOptionalAuth } from './AuthContext';
 
-const CHAT_STORAGE_KEY = 'docs_portal_chat_session_v1';
+const CHAT_SESSION_STORAGE_KEY = 'docs_portal_chat_session_v1';
+const CHAT_HISTORY_PREFIX = 'docs_portal_chat_history_v2:';
 
 interface StoredChatState {
   projectId?: string;
@@ -30,29 +31,47 @@ interface StoredChatState {
   sessionId?: string;
 }
 
-function loadStoredChat(): StoredChatState | null {
+function getLocalHistoryKey(userScope: string): string {
+  return `${CHAT_HISTORY_PREFIX}${userScope || 'guest'}`;
+}
+
+function loadStoredChat(userScope: string): StoredChatState | null {
   if (typeof window === 'undefined') {
     return null;
   }
   try {
-    const raw = window.sessionStorage.getItem(CHAT_STORAGE_KEY);
-    if (!raw) {
-      return null;
+    const rawSession = window.sessionStorage.getItem(CHAT_SESSION_STORAGE_KEY);
+    if (rawSession) {
+      return JSON.parse(rawSession) as StoredChatState;
     }
-    return JSON.parse(raw) as StoredChatState;
   } catch {
-    return null;
+    // Bỏ qua lỗi đọc sessionStorage
   }
+  try {
+    const rawLocal = window.localStorage.getItem(getLocalHistoryKey(userScope));
+    if (rawLocal) {
+      return JSON.parse(rawLocal) as StoredChatState;
+    }
+  } catch {
+    // Bỏ qua lỗi đọc localStorage
+  }
+  return null;
 }
 
-function saveStoredChat(data: StoredChatState): void {
+function saveStoredChat(userScope: string, data: StoredChatState): void {
   if (typeof window === 'undefined') {
     return;
   }
+  const serialized = JSON.stringify(data);
   try {
-    window.sessionStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(data));
+    window.sessionStorage.setItem(CHAT_SESSION_STORAGE_KEY, serialized);
   } catch {
     // Bỏ qua nếu vượt hạn mức sessionStorage
+  }
+  try {
+    window.localStorage.setItem(getLocalHistoryKey(userScope), serialized);
+  } catch {
+    // Bỏ qua nếu vượt hạn mức localStorage
   }
 }
 
@@ -61,6 +80,116 @@ function formatTimeNow(): string {
     hour: '2-digit',
     minute: '2-digit',
   });
+}
+
+/**
+ * Chuyển lỗi API khi gọi Chat thành thông tin lỗi có phân biệt rõ nguồn lỗi
+ * (mạng phía người dùng vs lỗi hệ thống/AI vs phân quyền/hết phiên).
+ */
+export function mapChatError(err: unknown): ChatErrorInfo {
+  if (err instanceof ApiError) {
+    if (err.code === 'NETWORK_OFFLINE' || err.kind === 'network') {
+      return {
+        code: 'NETWORK_OFFLINE',
+        sourceType: 'user_network',
+        sourceLabel: 'Lỗi mạng phía bạn',
+        message:
+          'Bạn đang offline hoặc mất kết nối mạng. Vui lòng kiểm tra đường truyền internet rồi bấm Gửi lại.',
+      };
+    }
+
+    if (err.code === 'REQUEST_TIMEOUT') {
+      return {
+        code: 'REQUEST_TIMEOUT',
+        sourceType: 'system',
+        sourceLabel: 'Lỗi hệ thống / Quá thời gian chờ',
+        message:
+          err.message ||
+          'Yêu cầu hỏi đáp mất quá nhiều thời gian phản hồi. Câu hỏi đã được giữ lại, bạn có thể bấm Gửi lại.',
+        requestId: err.requestId,
+      };
+    }
+
+    if (err.code === 'GATEWAY_TIMEOUT' || err.status === 504) {
+      return {
+        code: 'GATEWAY_TIMEOUT',
+        sourceType: 'system',
+        sourceLabel: 'Lỗi hệ thống (504 Gateway Timeout)',
+        message:
+          err.message ||
+          'Máy chủ xử lý AI quá thời gian chờ. Vui lòng bấm Gửi lại sau ít giây.',
+        requestId: err.requestId,
+      };
+    }
+
+    if (
+      err.code === 'AI_OVERLOADED' ||
+      err.code === 'SERVICE_UNAVAILABLE' ||
+      err.kind === 'rate_limit' ||
+      err.status === 429 ||
+      err.status === 503
+    ) {
+      const wait = err.retryAfter ?? err.retryAfterSeconds;
+      const waitHint = wait ? ` Vui lòng thử lại sau ${wait} giây.` : ' Vui lòng bấm Gửi lại sau ít giây.';
+      return {
+        code: err.code,
+        sourceType: 'system',
+        sourceLabel: 'Lỗi hệ thống (AI quá tải)',
+        message: `Hệ thống AI hiện đang quá tải hoặc tạm gián đoạn.${waitHint}`,
+        retryAfterSeconds: wait,
+        requestId: err.requestId,
+      };
+    }
+
+    if (err.code === 'AI_INVALID_RESPONSE') {
+      return {
+        code: 'AI_INVALID_RESPONSE',
+        sourceType: 'system',
+        sourceLabel: 'Lỗi hệ thống (AI trả sai định dạng)',
+        message:
+          err.message || 'AI trả về phản hồi không đúng định dạng mong đợi. Vui lòng bấm Gửi lại.',
+        requestId: err.requestId,
+      };
+    }
+
+    if (err.code === 'FORBIDDEN' || err.kind === 'forbidden') {
+      return {
+        code: 'FORBIDDEN',
+        sourceType: 'auth',
+        sourceLabel: 'Không có quyền truy cập',
+        message: err.message || FORBIDDEN_MESSAGE,
+        requestId: err.requestId,
+      };
+    }
+
+    if (err.code === 'SESSION_EXPIRED' || err.kind === 'auth') {
+      return {
+        code: 'SESSION_EXPIRED',
+        sourceType: 'auth',
+        sourceLabel: 'Hết phiên đăng nhập',
+        message:
+          err.message || 'Phiên đăng nhập đã hết hạn. Đang chuyển về trang đăng nhập...',
+        requestId: err.requestId,
+      };
+    }
+
+    return {
+      code: err.code,
+      sourceType: 'system',
+      sourceLabel: 'Lỗi hệ thống',
+      message: err.message || 'Máy chủ gặp sự cố khi trả lời câu hỏi. Vui lòng bấm Gửi lại.',
+      requestId: err.requestId,
+    };
+  }
+
+  return {
+    sourceType: 'system',
+    sourceLabel: 'Lỗi hệ thống',
+    message:
+      err instanceof Error && err.message
+        ? err.message
+        : 'Không thể nhận câu trả lời từ Backend. Vui lòng bấm Gửi lại.',
+  };
 }
 
 export interface ChatSessionContextValue {
@@ -73,7 +202,7 @@ export interface ChatSessionContextValue {
   scrollTop: number;
   setScrollTop: (top: number) => void;
   isLoading: boolean;
-  chatError: string | null;
+  chatError: ChatErrorInfo | null;
   dismissError: () => void;
   canRetry: boolean;
   sendMessage: (text: string) => void;
@@ -85,14 +214,19 @@ export interface ChatSessionContextValue {
 const ChatSessionContext = createContext<ChatSessionContextValue | null>(null);
 
 /**
- * Provider cấp toàn ứng dụng giữ nguyên lịch sử hội thoại, câu đang gõ dở
- * và request hỏi đáp đang chờ phản hồi khi người dùng chuyển qua lại giữa các tab.
+ * Provider cấp toàn ứng dụng giữ nguyên lịch sử hội thoại, câu đang gõ dở,
+ * khôi phục lịch sử khi F5 và bảo toàn câu hỏi khi gửi lỗi để bấm Gửi lại.
  */
 export function ChatSessionProvider({ children }: { children: ReactNode }) {
-  const initialStored = useMemo(() => loadStoredChat(), []);
   const analyzeCtx = useOptionalAnalyzeContext();
   const auth = useOptionalAuth();
+  const userScope =
+    auth?.user?.username ||
+    auth?.user?.email ||
+    (auth?.user?.id ? String(auth.user.id) : 'guest');
   const canAccessChat = auth ? auth.isAuthenticated && auth.hasRole('DEV', 'ADMIN') : true;
+
+  const initialStored = useMemo(() => loadStoredChat(userScope), [userScope]);
 
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [projectId, setProjectId] = useState<string>(initialStored?.projectId || '1');
@@ -109,7 +243,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
     initialStored?.scrollTopByProject ?? {}
   );
   const [loadingByProject, setLoadingByProject] = useState<Record<string, boolean>>({});
-  const [errorByProject, setErrorByProject] = useState<Record<string, string | null>>({});
+  const [errorByProject, setErrorByProject] = useState<Record<string, ChatErrorInfo | null>>({});
   const [lastQuestionByProject, setLastQuestionByProject] = useState<Record<string, string | null>>(
     {}
   );
@@ -119,6 +253,23 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
     [initialStored]
   );
   const abortByProjectRef = useRef<Record<string, AbortController | null>>({});
+  const hydratedScopeRef = useRef<string>(userScope);
+
+  useEffect(() => {
+    if (hydratedScopeRef.current === userScope) {
+      return;
+    }
+    hydratedScopeRef.current = userScope;
+    const restored = loadStoredChat(userScope);
+    if (!restored) {
+      return;
+    }
+    setProjectId(restored.projectId || '1');
+    setHasUserSelectedProject(Boolean(restored.hasUserSelectedProject));
+    setMessagesByProject(restored.messagesByProject ?? {});
+    setDraftByProject(restored.draftByProject ?? {});
+    setScrollTopByProject(restored.scrollTopByProject ?? {});
+  }, [userScope]);
 
   useEffect(() => {
     const controllers = abortByProjectRef.current;
@@ -128,7 +279,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    saveStoredChat({
+    saveStoredChat(userScope, {
       projectId,
       hasUserSelectedProject,
       messagesByProject,
@@ -136,7 +287,15 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
       scrollTopByProject,
       sessionId,
     });
-  }, [projectId, hasUserSelectedProject, messagesByProject, draftByProject, scrollTopByProject, sessionId]);
+  }, [
+    userScope,
+    projectId,
+    hasUserSelectedProject,
+    messagesByProject,
+    draftByProject,
+    scrollTopByProject,
+    sessionId,
+  ]);
 
   const loadProjectsList = useCallback(
     (signal?: AbortSignal) => {
@@ -179,7 +338,6 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
     return () => controller.abort();
   }, [canAccessChat, loadProjectsList]);
 
-  // Khi người dùng vừa phân tích xong một dự án mới ở Trang chủ, tự đồng bộ danh sách dự án
   const analyzedProjectId = (analyzeCtx?.state.result as { project_id?: number } | undefined)
     ?.project_id;
   useEffect(() => {
@@ -233,6 +391,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
       const controller = new AbortController();
       abortByProjectRef.current[targetProjectId] = controller;
 
+      setHasUserSelectedProject(true);
       setErrorByProject((prev) => ({ ...prev, [targetProjectId]: null }));
       setLastQuestionByProject((prev) => ({ ...prev, [targetProjectId]: trimmed }));
       setLoadingByProject((prev) => ({ ...prev, [targetProjectId]: true }));
@@ -279,15 +438,22 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
           [targetProjectId]: [...(prev[targetProjectId] ?? []), assistantMessage],
         }));
         setLastQuestionByProject((prev) => ({ ...prev, [targetProjectId]: null }));
+        setDraftByProject((prev) =>
+          (prev[targetProjectId] ?? '').trim() === trimmed
+            ? { ...prev, [targetProjectId]: '' }
+            : prev
+        );
       } catch (err) {
         if (err instanceof ApiError && err.kind === 'aborted') {
           return;
         }
-        const friendlyMessage =
-          err instanceof Error && err.message
-            ? err.message
-            : 'Không thể nhận câu trả lời từ Backend. Vui lòng thử lại.';
-        setErrorByProject((prev) => ({ ...prev, [targetProjectId]: friendlyMessage }));
+        setErrorByProject((prev) => ({ ...prev, [targetProjectId]: mapChatError(err) }));
+        // Giữ lại nội dung câu hỏi đã gõ vào ô nhập liệu để người dùng có thể sửa hoặc bấm Gửi lại
+        setDraftByProject((prev) =>
+          (prev[targetProjectId] ?? '').trim()
+            ? prev
+            : { ...prev, [targetProjectId]: trimmed }
+        );
       } finally {
         if (!controller.signal.aborted) {
           setLoadingByProject((prev) => ({ ...prev, [targetProjectId]: false }));
@@ -305,11 +471,14 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   );
 
   const retryLast = useCallback(() => {
-    const lastQ = lastQuestionByProject[projectId];
+    const lastQ = lastQuestionByProject[projectId] || draftByProject[projectId]?.trim();
     if (lastQ) {
-      void sendQuestionForProject(projectId, lastQ, false);
+      const messagesForProj = messagesByProject[projectId] ?? [];
+      const lastMsg = messagesForProj[messagesForProj.length - 1];
+      const alreadyAppended = lastMsg?.role === 'user' && lastMsg.content.trim() === lastQ;
+      void sendQuestionForProject(projectId, lastQ, !alreadyAppended);
     }
-  }, [lastQuestionByProject, projectId, sendQuestionForProject]);
+  }, [draftByProject, lastQuestionByProject, messagesByProject, projectId, sendQuestionForProject]);
 
   const refreshProjects = useCallback(() => {
     if (!canAccessChat) {
@@ -323,7 +492,7 @@ export function ChatSessionProvider({ children }: { children: ReactNode }) {
   const scrollTop = scrollTopByProject[projectId] ?? 0;
   const isLoading = Boolean(loadingByProject[projectId]);
   const chatError = errorByProject[projectId] ?? null;
-  const canRetry = Boolean(lastQuestionByProject[projectId]);
+  const canRetry = Boolean(lastQuestionByProject[projectId] || draft.trim());
 
   const value = useMemo<ChatSessionContextValue>(
     () => ({

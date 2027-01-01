@@ -1,16 +1,7 @@
-import {
-  ApiError,
-  apiFetch,
-  BASE_URL,
-  buildAuthHeaders,
-  extractServerErrorMessage,
-  FORBIDDEN_MESSAGE,
-} from './client';
-import { notifyForbidden, notifyUnauthorized } from '../utils/authStorage';
+import { ApiError, apiFetch } from './client';
 import { formatCitation, normalizeCitation, type ParsedCitation } from '../utils/parseCitation';
 
 const CHAT_ENDPOINT = import.meta.env.VITE_CHAT_ENDPOINT || '/api/chat';
-const CHAT_TIMEOUT_MS = 60_000;
 
 export const NOT_FOUND_CHAT_MESSAGE = 'Không tìm thấy chức năng này trong mã nguồn dự án';
 
@@ -101,8 +92,8 @@ export async function fetchProjects(signal?: AbortSignal): Promise<ProjectSummar
 }
 
 /**
- * Gửi câu hỏi tới Backend Chat v2 API, xử lý timeout, 403/401, found=false
- * và trích xuất warning/toolCallsCount cùng danh sách citations hợp lệ/chưa xác minh.
+ * Gửi câu hỏi tới Backend Chat v2 API qua lớp `apiFetch` dùng chung
+ * (timeout 75s, phát hiện offline, xử lý 401/403/429/503/504 và mã lỗi chuẩn).
  */
 export async function sendChatMessage({
   projectId,
@@ -113,89 +104,26 @@ export async function sendChatMessage({
   const parsedId = Number(projectId);
   const numericProjectId = Number.isFinite(parsedId) && parsedId > 0 ? parsedId : 1;
 
-  const controller = new AbortController();
-  let timedOut = false;
-  const timeoutId = globalThis.setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, CHAT_TIMEOUT_MS);
+  const raw = await apiFetch<RawChatResponse>(CHAT_ENDPOINT, {
+    method: 'POST',
+    requestType: 'chat',
+    body: JSON.stringify({
+      project_id: numericProjectId,
+      projectId: numericProjectId,
+      question,
+      session_id: sessionId,
+    }),
+    signal,
+  });
 
-  const onExternalAbort = () => controller.abort();
-  signal?.addEventListener('abort', onExternalAbort, { once: true });
-
-  let response: Response;
-  try {
-    response = await fetch(`${BASE_URL}${CHAT_ENDPOINT}`, {
-      method: 'POST',
-      headers: buildAuthHeaders(),
-      body: JSON.stringify({
-        project_id: numericProjectId,
-        projectId: numericProjectId,
-        question,
-        session_id: sessionId,
-      }),
-      signal: controller.signal,
-    });
-  } catch (err) {
-    if (timedOut) {
-      throw new ApiError(
-        'timeout',
-        'Yêu cầu hỏi đáp vượt quá thời gian chờ (60 giây). AI có thể đang quá tải, vui lòng bấm Thử lại.'
-      );
-    }
-    if (err instanceof DOMException && err.name === 'AbortError') {
-      throw new ApiError('aborted', 'Đã hủy yêu cầu hỏi đáp.');
-    }
-    throw new ApiError(
-      'network',
-      'Không thể kết nối tới máy chủ hỏi đáp. Vui lòng kiểm tra Backend đang chạy và thử lại.'
-    );
-  } finally {
-    globalThis.clearTimeout(timeoutId);
-    signal?.removeEventListener('abort', onExternalAbort);
-  }
-
-  if (!response.ok) {
-    const serverMsg = await extractServerErrorMessage(response);
-
-    if (response.status === 401) {
-      notifyUnauthorized();
-      throw new ApiError(
-        'auth',
-        serverMsg || 'Phiên đăng nhập đã hết hạn hoặc bạn chưa đăng nhập.',
-        401
-      );
-    }
-    if (response.status === 403) {
-      notifyForbidden(serverMsg || FORBIDDEN_MESSAGE, CHAT_ENDPOINT);
-      throw new ApiError('forbidden', serverMsg || FORBIDDEN_MESSAGE, 403);
-    }
-    if (response.status === 404) {
-      throw new ApiError(
-        'not_found',
-        serverMsg || 'Endpoint hỏi đáp chưa sẵn sàng trên Backend (HTTP 404).',
-        404
-      );
-    }
-    if (response.status === 408 || response.status === 504) {
-      throw new ApiError(
-        'timeout',
-        serverMsg || 'Máy chủ AI xử lý quá thời gian chờ. Vui lòng bấm Thử lại.',
-        response.status
-      );
-    }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new ApiError(
       'http',
-      serverMsg || `Máy chủ trả về lỗi HTTP ${response.status}. Vui lòng thử lại sau.`,
-      response.status
+      'AI trả về phản hồi không đúng định dạng. Vui lòng bấm Gửi lại.',
+      502,
+      undefined,
+      { code: 'AI_INVALID_RESPONSE', source: 'system' }
     );
-  }
-
-  let raw: RawChatResponse;
-  try {
-    raw = (await response.json()) as RawChatResponse;
-  } catch {
-    throw new ApiError('http', 'Phản hồi từ máy chủ hỏi đáp không đúng định dạng JSON.');
   }
 
   const warning =

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link, Navigate, useLocation } from 'react-router-dom';
 import { FORBIDDEN_MESSAGE } from '../api/client';
 import { useAuth } from '../context/AuthContext';
-import { saveRedirectPath, type UserRole } from '../utils/authStorage';
+import { hasSessionExpiredNotice, saveRedirectPath, type UserRole } from '../utils/authStorage';
 
 export interface ProtectedRouteProps {
   children: ReactNode;
@@ -21,10 +21,13 @@ export default function ProtectedRoute({ children, allowedRoles }: ProtectedRout
   if (!isAuthenticated) {
     const returnTo = `${location.pathname}${location.search}`;
     saveRedirectPath(returnTo);
+    const expiredQuery = hasSessionExpiredNotice() ? '&reason=session_expired' : '';
     const loginTarget =
       returnTo && !returnTo.startsWith('/login')
-        ? `/login?redirect=${encodeURIComponent(returnTo)}`
-        : '/login';
+        ? `/login?redirect=${encodeURIComponent(returnTo)}${expiredQuery}`
+        : expiredQuery
+          ? '/login?reason=session_expired'
+          : '/login';
     return <Navigate to={loginTarget} state={{ from: returnTo }} replace />;
   }
 

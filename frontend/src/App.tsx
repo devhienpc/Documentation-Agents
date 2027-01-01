@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom';
+import { Navigate, NavLink, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { FORBIDDEN_MESSAGE } from './api/client';
 import BearMascot from './components/BearMascot';
+import GlobalErrorBoundary from './components/GlobalErrorBoundary';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AnalyzeProvider } from './context/AnalyzeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
@@ -15,7 +16,8 @@ import HomePage from './pages/HomePage';
 import LibraryPage from './pages/LibraryPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
-import { FORBIDDEN_EVENT } from './utils/authStorage';
+import { FORBIDDEN_EVENT, UNAUTHORIZED_EVENT } from './utils/authStorage';
+import { useNetworkStatus } from './utils/networkStatus';
 
 function BrandMark() {
   return (
@@ -55,6 +57,8 @@ function ThemeToggleIcon({ theme }: { theme: 'light' | 'dark' }) {
 function AppShell() {
   const { isAuthenticated, user, logout, hasRole } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { isOffline } = useNetworkStatus();
   const [forbiddenBanner, setForbiddenBanner] = useState<string | null>(null);
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -98,6 +102,36 @@ function AppShell() {
     window.addEventListener(FORBIDDEN_EVENT, handleForbidden);
     return () => window.removeEventListener(FORBIDDEN_EVENT, handleForbidden);
   }, []);
+
+  useEffect(() => {
+    const handleUnauthorized = (event: Event) => {
+      setForbiddenBanner(null);
+      const detail = (event as CustomEvent<{ path?: string; message?: string }>).detail;
+      if (location.pathname.startsWith('/login')) {
+        return;
+      }
+      const currentPath =
+        detail?.path || `${location.pathname}${location.search}` || '/library';
+      const target =
+        currentPath && !currentPath.startsWith('/login')
+          ? `/login?redirect=${encodeURIComponent(currentPath)}&reason=session_expired`
+          : '/login?reason=session_expired';
+      navigate(target, {
+        replace: true,
+        state: {
+          from: currentPath,
+          sessionExpiredMessage:
+            detail?.message || 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại để tiếp tục.',
+        },
+      });
+    };
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+    return () => window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
+  }, [location.pathname, location.search, navigate]);
+
+  useEffect(() => {
+    setForbiddenBanner(null);
+  }, [location.pathname]);
 
   const navClassName = ({ isActive }: { isActive: boolean }) =>
     `app-nav-link${isActive ? ' is-active' : ''}`;
@@ -185,6 +219,15 @@ function AppShell() {
         </nav>
       )}
 
+      {isOffline && (
+        <div className="global-offline-banner" role="status" aria-live="polite">
+          <span className="global-offline-banner__dot" aria-hidden="true" />
+          <span>
+            Bạn đang offline — Mất kết nối mạng. Thông báo này sẽ tự động ẩn khi có mạng trở lại.
+          </span>
+        </div>
+      )}
+
       {isAuthenticated && forbiddenBanner && (
         <div className="global-forbidden-banner" role="alert">
           <div className="global-forbidden-banner__content">
@@ -202,7 +245,8 @@ function AppShell() {
       )}
 
       <main className="app-main">
-        <Routes>
+        <GlobalErrorBoundary onGoHome={() => navigate('/library', { replace: true })}>
+          <Routes>
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route
@@ -285,6 +329,7 @@ function AppShell() {
             }
           />
         </Routes>
+        </GlobalErrorBoundary>
       </main>
 
       {isAuthenticated && canDevOrAdmin && <BearMascot />}
