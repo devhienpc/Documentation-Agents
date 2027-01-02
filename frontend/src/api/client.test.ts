@@ -2,8 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ApiError,
   apiFetch,
+  extractAlreadyAnalyzingInfo,
+  fetchProjectStatus,
   REQUEST_TIMEOUT_MS,
 } from './client';
+import {
+  formatActiveStageMessage,
+  formatAnalysisStage,
+  normalizeProgress,
+} from '../utils/analysisProgress';
 import { mapChatError } from '../context/ChatSessionContext';
 import {
   isCurrentlyOffline,
@@ -139,12 +146,91 @@ describe('shared apiFetch error & network contract', () => {
           status: 'processing',
           stage: 'indexing',
           progress_percent: 96,
-          message: '\tĐang lập chỉ mục',
+          message: 'Đang lập chỉ mục',
           elapsed_seconds: 42,
           updated_at: '2026-12-31T01:54:58Z',
         },
       },
     });
+  });
+
+  it('extracts trimmed initial progress via extractAlreadyAnalyzingInfo and fetches GET /api/projects/{id}/analysis', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        makeResponse(409, {
+          timestamp: '2026-12-31T01:55:00Z',
+          status: 409,
+          code: 'ALREADY_ANALYZING',
+          message: 'Dự án đang được phân tích, vui lòng theo dõi tiến trình hiện tại.',
+          request_id: 'req-8f3c2a1b',
+          path: '/api/projects/analyze',
+          details: {
+            project_id: 12,
+            job_id: 'job-mock-001',
+            progress: {
+              status: 'processing',
+              stage: 'indexing',
+              progress_percent: 96,
+              message: '\tĐang lập chỉ mục  ',
+              elapsed_seconds: 42,
+              updated_at: '2026-12-31T01:54:58Z',
+            },
+          },
+        })
+      )
+    );
+
+    try {
+      await apiFetch('/api/projects/analyze', { method: 'POST' });
+      expect.fail('Expected 409 ApiError');
+    } catch (err) {
+      const info = extractAlreadyAnalyzingInfo(err);
+      expect(info).toEqual({
+        projectId: '12',
+        jobId: 'job-mock-001',
+        message: 'Dự án đang được phân tích, vui lòng theo dõi tiến trình hiện tại.',
+        progress: {
+          status: 'processing',
+          stage: 'indexing',
+          percent: 96,
+          progress_percent: 96,
+          message: 'Đang lập chỉ mục',
+          elapsed_seconds: 42,
+          updated_at: '2026-12-31T01:54:58Z',
+        },
+      });
+    }
+
+    const fetchMock = vi.fn().mockResolvedValue(
+      makeResponse(200, {
+        project_id: 12,
+        job_id: 'job-mock-001',
+        status: 'processing',
+        stage: 'parsing',
+        progress_percent: 35,
+        message: '\tĐang phân tích AST ',
+        elapsed_seconds: 18,
+        updated_at: '2026-12-31T01:55:10Z',
+      })
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const statusRes = await fetchProjectStatus('12');
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/api/projects/12/analysis'),
+      expect.any(Object)
+    );
+    expect(statusRes.progress).toMatchObject({
+      stage: 'parsing',
+      progress_percent: 35,
+      message: 'Đang phân tích AST',
+      elapsed_seconds: 18,
+    });
+
+    expect(formatAnalysisStage('indexing')).toBe('Lập chỉ mục');
+    expect(formatActiveStageMessage('generating_docs')).toBe('Đang sinh tài liệu...');
+    expect(normalizeProgress({ stage: 'parsing', message: '   ' })?.message).toBeUndefined();
   });
 
   it('distinguishes NETWORK_OFFLINE from REQUEST_TIMEOUT and clears offline when API responds', async () => {

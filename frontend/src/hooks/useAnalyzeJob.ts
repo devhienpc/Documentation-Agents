@@ -3,11 +3,13 @@ import { ApiError, analyzeViaBackend, fetchJob } from '../api/client';
 import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import type { JobProgress, JobResultData } from '../types/docs';
 import { normalizeJobResult } from '../types/docs';
+import { createJobFailedError } from '../utils/analysisProgress';
 
 export type AnalyzePhase = 'idle' | 'processing' | 'done' | 'error';
 
 export interface AnalyzeState {
   phase: AnalyzePhase;
+  projectId?: string;
   jobId?: string;
   repoUrl?: string;
   branch?: string;
@@ -16,19 +18,6 @@ export interface AnalyzeState {
   error?: unknown;
   /** Giữ tương thích type với giao diện HomePage */
   usingMock: boolean;
-}
-
-function extractJobErrorMessage(errField: unknown): string {
-  if (typeof errField === 'string') {
-    return errField;
-  }
-  if (errField && typeof errField === 'object' && 'message' in errField) {
-    const msg = (errField as { message?: unknown }).message;
-    if (typeof msg === 'string') {
-      return msg;
-    }
-  }
-  return '';
 }
 
 const POLL_INTERVAL_MS = 1500;
@@ -92,7 +81,7 @@ export function useAnalyzeJob() {
         return;
       }
       if (analyzed.status === 'failed' || analyzed.status === 'error') {
-        throw new ApiError('job_failed', extractJobErrorMessage(analyzed.error));
+        throw createJobFailedError(analyzed.error);
       }
 
       setState({
@@ -121,7 +110,7 @@ export function useAnalyzeJob() {
           return;
         }
         if (job.status === 'failed' || job.status === 'error') {
-          throw new ApiError('job_failed', extractJobErrorMessage(job.error));
+          throw createJobFailedError(job.error);
         }
         if (job.progress) {
           setState((prev) => ({
