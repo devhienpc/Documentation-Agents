@@ -1,10 +1,18 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { describeError } from '../api/client';
+import {
+  describeError,
+  extractAlreadyAnalyzingInfo,
+} from '../api/client';
 import { fetchLibraryProjects, findDuplicateLibraryProject } from '../api/libraryApi';
 import { useOptionalAnalyzeContext } from '../context/AnalyzeContext';
 import type { LibraryProject } from '../data/mockLibraryData';
 import { useAnalyzeJob } from '../hooks/useAnalyzeJob';
+import {
+  formatActiveStageMessage,
+  formatAnalysisStage,
+  formatElapsedDuration,
+} from '../utils/analysisProgress';
 
 const DEFAULT_BRANCHES: string[] = ['main', 'master', 'develop'];
 
@@ -14,22 +22,6 @@ function parseOwnerRepo(url: string): { owner: string; repo: string } | null {
     return null;
   }
   return { owner: match[1], repo: match[2] };
-}
-
-const STAGE_LABELS: Record<string, string> = {
-  queued: 'Đang chờ trong hàng đợi',
-  cloning: 'Đang tải mã nguồn từ GitHub',
-  parsing: 'Đang phân tích cấu trúc mã nguồn',
-  generating_docs: 'Đang sinh tài liệu AI',
-  generating_overview: 'Đang tổng hợp kiến trúc tổng quan',
-  saving: 'Đang lưu kết quả',
-};
-
-function formatStageLabel(stage?: string): string {
-  if (!stage) {
-    return 'Đang phân tích...';
-  }
-  return STAGE_LABELS[stage] ?? stage;
 }
 
 const SAMPLE_REPOS = [
@@ -130,11 +122,76 @@ export default function HomePage() {
   const [duplicateConfirm, setDuplicateConfirm] = useState<PendingDuplicateConfirm | null>(null);
   const [elapsedTicker, setElapsedTicker] = useState<number>(0);
   const [retryCountdown, setRetryCountdown] = useState<number | null>(null);
+  const submittingRef = useRef<boolean>(false);
+  const lastMatchedProjectIdRef = useRef<string | undefined>(undefined);
 
   const repoUrl = analyzeCtx ? analyzeCtx.repoUrlInput : localRepoUrl;
   const setRepoUrl = analyzeCtx ? analyzeCtx.setRepoUrlInput : setLocalRepoUrl;
   const branch = analyzeCtx ? analyzeCtx.branchInput : localBranch;
   const setBranch = analyzeCtx ? analyzeCtx.setBranchInput : setLocalBranch;
+
+  // Khi backend trả về projectId ở trạng thái đang phân tích -> chuyển sang trang /analyze/:projectId
+  useEffect(() => {
+    if (state.phase === 'processing' && state.projectId) {
+      navigate(`/analyze/${encodeURIComponent(state.projectId)}`, {
+        replace: true,
+        state: {
+          repoUrl: state.repoUrl ?? repoUrl,
+          branch: state.branch ?? branch,
+          jobId: state.jobId,
+          initialProgress: state.progress,
+        },
+      });
+    }
+  }, [
+    state.phase,
+    state.projectId,
+    state.repoUrl,
+    state.branch,
+    state.jobId,
+    state.progress,
+    repoUrl,
+    branch,
+    navigate,
+  ]);
+
+  const alreadyAnalyzingInfo =
+    state.phase === 'error' ? extractAlreadyAnalyzingInfo(state.error) : null;
+  const alreadyAnalyzingTargetId =
+    alreadyAnalyzingInfo?.projectId ?? lastMatchedProjectIdRef.current;
+
+  // Khi gặp lỗi 409 ALREADY_ANALYZING -> hiển thị banner tiến trình nhỏ rồi chuyển sang trang theo dõi kèm initialProgress
+  useEffect(() => {
+    if (!alreadyAnalyzingInfo || !alreadyAnalyzingTargetId) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const nextState = {
+        repoUrl: state.repoUrl ?? repoUrl,
+        branch: state.branch ?? branch,
+        jobId: alreadyAnalyzingInfo.jobId,
+        notice:
+          alreadyAnalyzingInfo.message ||
+          'Dự án đang được phân tích, vui lòng theo dõi tiến trình hiện tại.',
+        initialProgress: alreadyAnalyzingInfo.progress,
+      };
+      reset();
+      navigate(`/analyze/${encodeURIComponent(alreadyAnalyzingTargetId)}`, {
+        replace: true,
+        state: nextState,
+      });
+    }, 900);
+    return () => window.clearTimeout(timer);
+  }, [
+    alreadyAnalyzingInfo,
+    alreadyAnalyzingTargetId,
+    state.repoUrl,
+    state.branch,
+    repoUrl,
+    branch,
+    navigate,
+    reset,
+  ]);
 
   useEffect(() => {
     const parsed = parseOwnerRepo(repoUrl);
@@ -197,7 +254,8 @@ export default function HomePage() {
   }, [repoUrl]);
 
   const isProcessing = state.phase === 'processing';
-  const isBusy = isProcessing || isCheckingDuplicate;
+  const isAlreadyAnalyzingRedirecting = Boolean(alreadyAnalyzingInfo && alreadyAnalyzingTargetId);
+  const isBusy = isProcessing || isCheckingDuplicate || isAlreadyAnalyzingRedirecting;
 
   useEffect(() => {
     if (!isProcessing) {
@@ -210,7 +268,8 @@ export default function HomePage() {
     return () => window.clearInterval(timer);
   }, [isProcessing]);
 
-  const errorText = state.phase === 'error' ? describeError(state.error) : null;
+  const errorText =
+    state.phase === 'error' && !alreadyAnalyzingInfo ? describeError(state.error) : null;
 
   useEffect(() => {
     if (errorText?.retryAfterSeconds == null) {
@@ -226,7 +285,7 @@ export default function HomePage() {
 
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (isBusy) {
+    if (isBusy || submittingRef.current) {
       return;
     }
 
@@ -242,6 +301,7 @@ export default function HomePage() {
       return;
     }
 
+    submittingRef.current = true;
     setUrlError(null);
     const cleanedUrl = trimmed.replace(/\/$/, '');
 
@@ -256,6 +316,7 @@ export default function HomePage() {
 
       const { projects } = await fetchLibraryProjects();
       const matched = findDuplicateLibraryProject(cleanedUrl, projects);
+      lastMatchedProjectIdRef.current = matched?.projectId;
       if (matched) {
         setDuplicateConfirm({
           cleanedUrl,
@@ -268,16 +329,19 @@ export default function HomePage() {
       // Nếu kiểm tra Kho tạm thời lỗi (không phải 403), vẫn tiếp tục luồng phân tích
     } finally {
       setIsCheckingDuplicate(false);
+      submittingRef.current = false;
     }
 
     void start(cleanedUrl, branch);
   };
 
   const handleConfirmUpdate = async () => {
-    if (!duplicateConfirm) {
+    if (!duplicateConfirm || submittingRef.current || isBusy) {
       return;
     }
-    const { cleanedUrl, branch: targetBranch } = duplicateConfirm;
+    submittingRef.current = true;
+    const { cleanedUrl, branch: targetBranch, existingProject } = duplicateConfirm;
+    lastMatchedProjectIdRef.current = existingProject.projectId;
     setDuplicateConfirm(null);
     setIsCheckingDuplicate(true);
     try {
@@ -289,6 +353,7 @@ export default function HomePage() {
       }
     } finally {
       setIsCheckingDuplicate(false);
+      submittingRef.current = false;
     }
     void start(cleanedUrl, targetBranch);
   };
@@ -446,7 +511,13 @@ export default function HomePage() {
               >
                 <path d="M3.5 2.5a.75.75 0 0 1 1.14-.64l8.5 5.5a.75.75 0 0 1 0 1.28l-8.5 5.5A.75.75 0 0 1 3.5 13.5v-11Z" />
               </svg>
-              <span>{isCheckingDuplicate ? 'Đang kiểm tra...' : 'Phân tích'}</span>
+              <span>
+                {isCheckingDuplicate
+                  ? 'Đang kiểm tra...'
+                  : isAlreadyAnalyzingRedirecting
+                    ? 'Đang chuyển trang...'
+                    : 'Phân tích'}
+              </span>
             </button>
           </form>
 
@@ -503,7 +574,7 @@ export default function HomePage() {
               <div className="status-title-row">
                 <span className="status-spinner" aria-hidden="true" />
                 <strong className="status-box-title">
-                  {state.progress ? formatStageLabel(state.progress.stage) : 'Đang phân tích...'}
+                  {state.progress ? formatAnalysisStage(state.progress.stage) : 'Đang phân tích...'}
                 </strong>
               </div>
               <button type="button" className="status-link-btn" onClick={cancel}>
@@ -547,6 +618,89 @@ export default function HomePage() {
             </p>
           </div>
         )}
+
+        {alreadyAnalyzingInfo && (() => {
+          const conflictProgress = alreadyAnalyzingInfo.progress;
+          const pct = conflictProgress?.progress_percent ?? conflictProgress?.percent;
+          const hasPct = typeof pct === 'number';
+          const stageLabel = formatAnalysisStage(conflictProgress?.stage);
+          const trimmedMsg = conflictProgress?.message?.trim();
+          const activeStatusText =
+            trimmedMsg || formatActiveStageMessage(conflictProgress?.stage);
+          const elapsed = conflictProgress?.elapsed_seconds;
+
+          return (
+            <div
+              className="status-box status-box--processing already-analyzing-banner"
+              role="status"
+              aria-live="polite"
+            >
+              <div className="status-box-head">
+                <div className="status-title-row">
+                  <span className="status-spinner" aria-hidden="true" />
+                  <strong className="status-box-title">
+                    {alreadyAnalyzingInfo.message ||
+                      'Dự án đang được phân tích, vui lòng theo dõi tiến trình hiện tại.'}
+                  </strong>
+                </div>
+                {alreadyAnalyzingTargetId && (
+                  <button
+                    type="button"
+                    className="status-link-btn"
+                    onClick={() => {
+                      const nextState = {
+                        repoUrl: state.repoUrl ?? repoUrl,
+                        branch: state.branch ?? branch,
+                        jobId: alreadyAnalyzingInfo.jobId,
+                        notice: alreadyAnalyzingInfo.message,
+                        initialProgress: conflictProgress,
+                      };
+                      reset();
+                      navigate(`/analyze/${encodeURIComponent(alreadyAnalyzingTargetId)}`, {
+                        replace: true,
+                        state: nextState,
+                      });
+                    }}
+                  >
+                    Xem tiến trình ngay
+                  </button>
+                )}
+              </div>
+
+              <div className="already-analyzing-banner__meta">
+                <span className="already-analyzing-banner__stage">{stageLabel}</span>
+                {hasPct && (
+                  <span className="analyze-percent-badge">{pct}%</span>
+                )}
+                {typeof elapsed === 'number' && (
+                  <span className="already-analyzing-banner__elapsed">
+                    Đã chạy: {formatElapsedDuration(elapsed)}
+                  </span>
+                )}
+              </div>
+
+              <div
+                className="progress-track"
+                role="progressbar"
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={hasPct ? pct : undefined}
+                aria-label="Tiến trình dự án đang phân tích"
+              >
+                {hasPct ? (
+                  <div
+                    className="progress-bar progress-bar--determinate"
+                    style={{ width: `${pct}%` }}
+                  />
+                ) : (
+                  <div className="progress-bar progress-bar--indeterminate" />
+                )}
+              </div>
+
+              <p className="status-box-text">{activeStatusText}</p>
+            </div>
+          );
+        })()}
 
         {errorText && (
           <div className="status-box status-box--error" role="alert">

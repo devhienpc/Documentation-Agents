@@ -1,4 +1,5 @@
 import type { JobProgress, JobResultData } from '../types/docs';
+import { normalizeProgress } from '../utils/analysisProgress';
 import {
   getAuthToken,
   normalizeUserRole,
@@ -56,6 +57,15 @@ export const KNOWN_ERROR_CODES = new Set([
   'ANALYSIS_JOB_FAILED',
   'JOB_FAILED',
   'INTERNAL_ERROR',
+  'RATE_LIMITED',
+  'GROUP21_UNAVAILABLE',
+  'GROUP21_TIMEOUT',
+  'GROUP21_JOB_FAILED',
+  'LLM_UNAVAILABLE',
+  'LLM_TIMEOUT',
+  'LLM_BAD_OUTPUT',
+  'VECTOR_DB_UNAVAILABLE',
+  'GITHUB_UNAVAILABLE',
 ]);
 
 export type KnownErrorCode =
@@ -73,7 +83,16 @@ export type KnownErrorCode =
   | 'NOT_FOUND'
   | 'ANALYSIS_JOB_FAILED'
   | 'JOB_FAILED'
-  | 'INTERNAL_ERROR';
+  | 'INTERNAL_ERROR'
+  | 'RATE_LIMITED'
+  | 'GROUP21_UNAVAILABLE'
+  | 'GROUP21_TIMEOUT'
+  | 'GROUP21_JOB_FAILED'
+  | 'LLM_UNAVAILABLE'
+  | 'LLM_TIMEOUT'
+  | 'LLM_BAD_OUTPUT'
+  | 'VECTOR_DB_UNAVAILABLE'
+  | 'GITHUB_UNAVAILABLE';
 
 export type ApiErrorKind =
   | 'network'
@@ -275,9 +294,35 @@ function readPositiveNumber(val: unknown): number | undefined {
   return undefined;
 }
 
+function sanitizeDetailsProgress(rawProgress: unknown): BackendErrorProgress | undefined {
+  if (!rawProgress || typeof rawProgress !== 'object' || Array.isArray(rawProgress)) {
+    return undefined;
+  }
+  const p = rawProgress as Record<string, unknown>;
+  const rawMessage = p.message;
+  const trimmedMessage = typeof rawMessage === 'string' ? rawMessage.trim() : undefined;
+  const rawPercent = p.progress_percent ?? p.progressPercent ?? p.percent;
+  const progressPercent =
+    typeof rawPercent === 'number' && Number.isFinite(rawPercent)
+      ? Math.min(100, Math.max(0, Math.round(rawPercent)))
+      : null;
+
+  return {
+    status: readString(p.status),
+    stage: readString(p.stage),
+    progress_percent: progressPercent,
+    message: trimmedMessage,
+    elapsed_seconds:
+      typeof p.elapsed_seconds === 'number' && Number.isFinite(p.elapsed_seconds)
+        ? Math.max(0, Math.floor(p.elapsed_seconds))
+        : undefined,
+    updated_at: readString(p.updated_at),
+  };
+}
+
 /**
  * Đọc định dạng lỗi chung `{ timestamp, status, code, message, request_id, path, details }`
- * (hỗ trợ cả `requestId` / `retryAfter` lẫn `details.retry_after_seconds`)
+ * (hỗ trợ cả `requestId` / `retryAfter` lẫn `details.retry_after_seconds` và `details.progress`)
  * kết hợp HTTP Header `X-Request-Id` và `Retry-After`.
  */
 export async function parseBackendError(response: Response): Promise<ParsedBackendError> {
@@ -295,16 +340,24 @@ export async function parseBackendError(response: Response): Promise<ParsedBacke
   const isKnownCode = !rawCode || KNOWN_ERROR_CODES.has(rawCode);
   const requestId =
     readString(rawBody?.request_id) ?? readString(rawBody?.requestId) ?? headerRequestId;
-  const detailsObj =
+  const rawDetails =
     rawBody?.details && typeof rawBody.details === 'object' && !Array.isArray(rawBody.details)
-      ? (rawBody.details as BackendErrorDetails)
+      ? ({ ...(rawBody.details as Record<string, unknown>) } as BackendErrorDetails)
       : undefined;
+
+  if (rawDetails && rawDetails.progress !== undefined) {
+    const cleanProgress = sanitizeDetailsProgress(rawDetails.progress);
+    if (cleanProgress) {
+      rawDetails.progress = cleanProgress;
+    }
+  }
+
   const retryAfter =
     readPositiveNumber(rawBody?.retryAfter) ??
     readPositiveNumber(rawBody?.retry_after) ??
     readPositiveNumber(rawBody?.retry_after_seconds) ??
-    readPositiveNumber(detailsObj?.retry_after_seconds) ??
-    readPositiveNumber(detailsObj?.retryAfter) ??
+    readPositiveNumber(rawDetails?.retry_after_seconds) ??
+    readPositiveNumber(rawDetails?.retryAfter) ??
     headerRetryAfter;
   const rawMessage = readString(rawBody?.message) ?? readString(rawBody?.error) ?? '';
 
@@ -315,7 +368,7 @@ export async function parseBackendError(response: Response): Promise<ParsedBacke
     message: rawMessage,
     requestId,
     retryAfter,
-    details: detailsObj,
+    details: rawDetails,
     isKnownCode,
   };
 }
@@ -323,6 +376,39 @@ export async function parseBackendError(response: Response): Promise<ParsedBacke
 export async function extractServerErrorMessage(response: Response): Promise<string> {
   const parsed = await parseBackendError(response);
   return parsed.message;
+}
+
+export interface AlreadyAnalyzingInfo {
+  projectId?: string;
+  jobId?: string;
+  message: string;
+  progress?: JobProgress;
+}
+
+/**
+ * Helper dùng chung cho Hoa & Nhi để kiểm tra và trích xuất thông tin từ lỗi `409 ALREADY_ANALYZING`.
+ */
+export function isAlreadyAnalyzingError(err: unknown): err is ApiError {
+  return err instanceof ApiError && err.code === 'ALREADY_ANALYZING';
+}
+
+export function extractAlreadyAnalyzingInfo(err: unknown): AlreadyAnalyzingInfo | null {
+  if (!isAlreadyAnalyzingError(err)) {
+    return null;
+  }
+  const rawProjectId = err.details?.project_id;
+  const projectId =
+    rawProjectId !== undefined && rawProjectId !== null && String(rawProjectId).trim()
+      ? String(rawProjectId).trim()
+      : undefined;
+  const jobId = readString(err.details?.job_id);
+  const progress = normalizeProgress(err.details?.progress);
+  return {
+    projectId,
+    jobId,
+    message: err.message,
+    progress,
+  };
 }
 
 export function buildAuthHeaders(extraHeaders?: HeadersInit, includeJsonContentType = true): Headers {
@@ -440,24 +526,32 @@ export function handleHttpFailure(
     );
   }
 
-  if (code === 'AI_OVERLOADED' || status === 429) {
+  if (code === 'AI_OVERLOADED' || code === 'RATE_LIMITED' || status === 429) {
     const waitSeconds = retryAfter ?? 30;
     throw new ApiError(
       'rate_limit',
-      serverMsg || `Hệ thống AI đang quá tải, vui lòng thử lại sau ${waitSeconds} giây.`,
+      serverMsg || `Hệ thống đang quá tải, vui lòng thử lại sau ${waitSeconds} giây.`,
       status,
       waitSeconds,
       {
-        code: 'AI_OVERLOADED',
+        code: code || 'AI_OVERLOADED',
         requestId,
         retryAfter: waitSeconds,
         details,
+        timestamp,
+        path: errPath,
         source: 'system',
       }
     );
   }
 
-  if (code === 'SERVICE_UNAVAILABLE' || status === 503) {
+  if (
+    code === 'SERVICE_UNAVAILABLE' ||
+    code === 'GROUP21_UNAVAILABLE' ||
+    code === 'LLM_UNAVAILABLE' ||
+    code === 'VECTOR_DB_UNAVAILABLE' ||
+    status === 503
+  ) {
     const waitSeconds = retryAfter ?? 30;
     throw new ApiError(
       'rate_limit',
@@ -469,21 +563,25 @@ export function handleHttpFailure(
         requestId,
         retryAfter: waitSeconds,
         details,
+        timestamp,
+        path: errPath,
         source: 'system',
       }
     );
   }
 
-  if (code === 'GATEWAY_TIMEOUT' || status === 504) {
+  if (code === 'GATEWAY_TIMEOUT' || code === 'GROUP21_TIMEOUT' || code === 'LLM_TIMEOUT' || status === 504) {
     throw new ApiError(
       'timeout',
       serverMsg || 'Máy chủ xử lý vượt quá thời gian chờ (504). Vui lòng thử lại.',
       504,
       undefined,
       {
-        code: 'GATEWAY_TIMEOUT',
+        code: code || 'GATEWAY_TIMEOUT',
         requestId,
         details,
+        timestamp,
+        path: errPath,
         source: 'system',
       }
     );
@@ -499,21 +597,42 @@ export function handleHttpFailure(
         code: 'REQUEST_TIMEOUT',
         requestId,
         details,
+        timestamp,
+        path: errPath,
         source: 'timeout',
       }
     );
   }
 
-  if (code === 'AI_INVALID_RESPONSE') {
+  if (code === 'AI_INVALID_RESPONSE' || code === 'LLM_BAD_OUTPUT') {
     throw new ApiError(
       'http',
       serverMsg || 'AI trả về phản hồi không đúng định dạng. Vui lòng bấm Gửi lại.',
       status,
       undefined,
       {
-        code: 'AI_INVALID_RESPONSE',
+        code: code || 'AI_INVALID_RESPONSE',
         requestId,
         details,
+        timestamp,
+        path: errPath,
+        source: 'system',
+      }
+    );
+  }
+
+  if (code === 'GROUP21_JOB_FAILED' || code === 'ANALYSIS_JOB_FAILED' || code === 'JOB_FAILED') {
+    throw new ApiError(
+      'job_failed',
+      serverMsg || 'Phân tích repository thất bại. Vui lòng thử lại.',
+      status,
+      undefined,
+      {
+        code,
+        requestId,
+        details,
+        timestamp,
+        path: errPath,
         source: 'system',
       }
     );
@@ -528,6 +647,8 @@ export function handleHttpFailure(
       code: 'NOT_FOUND',
       requestId,
       details,
+      timestamp,
+      path: errPath,
       source: 'system',
     });
   }
@@ -537,6 +658,8 @@ export function handleHttpFailure(
       code: code || `HTTP_${status}`,
       requestId,
       details,
+      timestamp,
+      path: errPath,
       source: 'system',
       isKnownCode: false,
     });
@@ -553,6 +676,8 @@ export function handleHttpFailure(
     requestId,
     retryAfter,
     details,
+    timestamp,
+    path: errPath,
     source: 'system',
     isKnownCode: true,
   });
@@ -754,6 +879,117 @@ export function fetchJob(jobId: string, signal?: AbortSignal): Promise<JobRespon
     requestType: 'default',
     signal,
   });
+}
+
+/** Trạng thái phân tích của một project (dùng cho trang /analyze/:projectId). */
+export interface ProjectStatusResponse {
+  projectId: string;
+  name?: string;
+  repoUrl?: string;
+  branch?: string;
+  commitSha?: string;
+  status: string;
+  jobId?: string;
+  progress?: JobProgress;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+function mapProjectStatusPayload(
+  projectId: string,
+  raw: Record<string, unknown>
+): ProjectStatusResponse {
+  const rawErr = raw.error ?? raw.error_message ?? raw.errorMessage;
+  let errorMessage: string | undefined;
+  if (typeof rawErr === 'string' && rawErr.trim()) {
+    errorMessage = rawErr.trim();
+  } else if (rawErr && typeof rawErr === 'object' && 'message' in rawErr) {
+    const m = (rawErr as { message?: unknown }).message;
+    if (typeof m === 'string' && m.trim()) {
+      errorMessage = m.trim();
+    }
+  }
+
+  return {
+    projectId: String(raw.project_id ?? raw.projectId ?? raw.id ?? projectId),
+    name:
+      typeof (raw.display_name ?? raw.displayName ?? raw.name) === 'string'
+        ? String(raw.display_name ?? raw.displayName ?? raw.name)
+        : undefined,
+    repoUrl:
+      typeof (raw.repo_url ?? raw.repoUrl) === 'string'
+        ? String(raw.repo_url ?? raw.repoUrl)
+        : undefined,
+    branch: typeof raw.branch === 'string' ? raw.branch : undefined,
+    commitSha:
+      typeof (raw.commit_sha ?? raw.commitSha ?? raw.latest_commit_sha ?? raw.latestCommitSha) ===
+      'string'
+        ? String(
+            raw.commit_sha ?? raw.commitSha ?? raw.latest_commit_sha ?? raw.latestCommitSha
+          )
+        : undefined,
+    status: String(raw.status ?? 'processing'),
+    jobId:
+      typeof (raw.job_id ?? raw.jobId ?? raw.last_job_id ?? raw.lastJobId) === 'string'
+        ? String(raw.job_id ?? raw.jobId ?? raw.last_job_id ?? raw.lastJobId)
+        : undefined,
+    progress: normalizeProgress(raw.progress ?? raw),
+    errorCode:
+      typeof (raw.error_code ?? raw.errorCode) === 'string'
+        ? String(raw.error_code ?? raw.errorCode)
+        : undefined,
+    errorMessage,
+  };
+}
+
+/**
+ * GET /api/projects/:id/analysis: lấy trạng thái phân tích hiện tại của dự án.
+ * Tự động fallback sang /status hoặc GET /api/projects nếu backend cũ trả 404.
+ */
+export async function fetchProjectStatus(
+  projectId: string,
+  signal?: AbortSignal,
+  jobId?: string
+): Promise<ProjectStatusResponse> {
+  const encodedId = encodeURIComponent(projectId);
+  const query = jobId ? `?job_id=${encodeURIComponent(jobId)}` : '';
+  try {
+    const raw = await apiFetch<Record<string, unknown>>(
+      `/api/projects/${encodedId}/analysis${query}`,
+      { requestType: 'default', signal }
+    );
+    return mapProjectStatusPayload(projectId, raw ?? {});
+  } catch (err) {
+    if (err instanceof ApiError && err.kind === 'not_found') {
+      try {
+        const legacy = await apiFetch<Record<string, unknown>>(
+          `/api/projects/${encodedId}/status`,
+          { requestType: 'default', signal }
+        );
+        return mapProjectStatusPayload(projectId, legacy ?? {});
+      } catch (innerErr) {
+        if (!(innerErr instanceof ApiError && innerErr.kind === 'not_found')) {
+          throw innerErr;
+        }
+      }
+
+      const list = await apiFetch<unknown>('/api/projects', { requestType: 'default', signal });
+      const rows = Array.isArray(list) ? list : [];
+      const matched = rows.find(
+        (item): item is Record<string, unknown> =>
+          Boolean(item && typeof item === 'object') &&
+          String(
+            (item as Record<string, unknown>).id ??
+              (item as Record<string, unknown>).project_id ??
+              ''
+          ) === String(projectId)
+      );
+      if (matched) {
+        return mapProjectStatusPayload(projectId, matched);
+      }
+    }
+    throw err;
+  }
 }
 
 export interface MockSampleAccount {
@@ -1090,7 +1326,10 @@ export function describeError(err: unknown): {
         };
       case 'timeout':
         return {
-          title: err.code === 'GATEWAY_TIMEOUT' ? 'Máy chủ xử lý quá hạn (504)' : 'Yêu cầu vượt quá thời gian chờ',
+          title:
+            err.code === 'GATEWAY_TIMEOUT' || err.code === 'GROUP21_TIMEOUT' || err.code === 'LLM_TIMEOUT'
+              ? 'Máy chủ xử lý quá hạn (504)'
+              : 'Yêu cầu vượt quá thời gian chờ',
           detail: `${err.message}${requestSuffix}`,
           source: err.source,
           code: err.code,
